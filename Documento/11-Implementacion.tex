@@ -1,4 +1,855 @@
 \chapter{Implementación}
+\label{ch:implementacion}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    breakatwhitespace=true,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=8pt,
+    frame=single,
+    rulecolor=\color{black!25},
+    backgroundcolor=\color{gray!4},
+    keywordstyle=\color{blue!80!black}\bfseries,
+    commentstyle=\color{green!50!black}\itshape,
+    stringstyle=\color{orange!80!black},
+    tabsize=2,
+    showstringspaces=false,
+    captionpos=b
+}
+\renewcommand{\lstlistingname}{Código}
+
+Mientras que en el Capítulo \ref{ch:diseno} se establecieron las bases conceptuales, los diagramas de bloques, la arquitectura del sistema y los cálculos teóricos de dimensionamiento, en este capítulo se aborda la materialización tangible y práctica de cada subsistema. 
+
+A lo largo de las siguientes secciones se detallan el diseño y fabricación de las placas de circuito impreso (PCB) en Altium Designer y JLCPCB, la integración electromecánica en gabinetes estancos con certificación IP67, la programación del firmware en tiempo real bajo FreeRTOS y RadioLib, las soluciones a conflictos físicos de buses, la adaptación del protocolo de retransmisión selectiva (ARQ), el entrenamiento y optimización de los modelos de visión artificial (YOLO con técnica SAHI) y el desarrollo de la plataforma web de supervisión telemétrica.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% SECCION: IMPLEMENTACION DEL NODO SENSOR %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Implementación del Nodo Sensor de Calidad del Agua}
+\label{sec:implementacion_nodo_sensor}
+
+El nodo sensor tiene como tarea principal adquirir periódicamente las variables fisicoquímicas del agua (pH, oxígeno disuelto, turbidez, conductividad eléctrica y temperatura), registrar su ubicación geográfica mediante coordenadas satelitales y enviar estos registros hacia el nodo concentrador mediante un enlace inalámbrico.
+
+\subsection{Plataforma de Procesamiento y Control}
+Para coordinar las actividades del nodo sensor se utilizó la tarjeta de desarrollo \textbf{Heltec Wireless Tracker v1.1}. Esta placa integra en un único módulo compacto los siguientes elementos esenciales:
+\begin{itemize}
+    \item \textbf{Microcontrolador ESP32-S3:} Cuenta con un procesador de doble núcleo Tensilica Xtensa LX7 a \SI{240}{\mega\hertz}, conectividad Wi-Fi y Bluetooth, además de memoria suficiente para manejar colas de paquetes y el protocolo de radiofrecuencia.
+    \item \textbf{Transceptor LoRa SX1262:} Circuito de comunicación por radiofrecuencia diseñado para operar en la banda ISM de \SI{915}{\mega\hertz}, con alta sensibilidad de recepción y soporte para potencias de transmisión de hasta \SI{22}{\decibel}m.
+    \item \textbf{Módulo GNSS (GPS UC6580):} Receptor satelital acoplado por puerto serial UART a los pines 33 (RX) y 34 (TX), lo que permite etiquetar cada lectura ambiental con coordenadas precisas de latitud y longitud.
+    \item \textbf{Pantalla TFT integrada (ST7735):} Pantalla a color de $160 \times 80$ píxeles conectada por bus SPI, empleada durante las pruebas de campo para verificar de forma visual e inmediata el estado del nodo, la calidad del enlace satelital y el éxito de cada transmisión LoRa sin requerir una computadora conectada.
+\end{itemize}
+
+\subsubsection{Concurrencia con FreeRTOS y Decodificación del GPS en el Core 0}
+\label{subsubsec:freertos_gps}
+
+El receptor GPS UC6580 envía constantemente datos por su puerto serial a 115\,200 baudios en formato de sentencias NMEA. Si este flujo de datos se leyera directamente dentro de la función principal \texttt{loop()}, existiría el riesgo de perder caracteres o saturar el búfer de entrada cada vez que el nodo realiza tareas que toman tiempo, como transmitir paquetes pesados por LoRa o dibujar información en la pantalla TFT.
+
+Para evitar la pérdida de información satelital, se aprovechó que el microcontrolador ESP32-S3 cuenta con dos núcleos de procesamiento independientes (Core 0 y Core 1) utilizando el sistema operativo de tiempo real \textbf{FreeRTOS}. Durante la inicialización en la función \texttt{setup()}, se crea una tarea independiente llamada \texttt{gpsTask} mediante la función \texttt{xTaskCreatePinnedToCore()}, asignándola de forma fija al \textbf{Core 0}:
+\begin{itemize}
+    \item \textbf{Core 0 (Procesamiento en segundo plano):} Ejecuta de forma continua la tarea \texttt{gpsTask}, la cual lee los bytes disponibles en el puerto serial (\texttt{Serial1}) y los procesa con la biblioteca TinyGPS++ (\texttt{gps.encode()}), cediendo el procesador durante \SI{10}{\milli\second} en cada ciclo para no acaparar el núcleo.
+    \item \textbf{Core 1 (Hilo principal):} Ejecuta el bucle \texttt{loop()}, atendiendo las interrupciones del transceptor LoRa SX1262, la lectura síncrona de los sensores analógicos y el refresco visual de la pantalla TFT.
+\end{itemize}
+
+De esta manera, el microcontrolador mantiene las coordenadas geográficas siempre actualizadas en segundo plano sin congelar la ejecución del programa principal. En el Código \ref{lst:freertos_gps} se ilustra la rutina concurrente de decodificación satelital y su asignación fija al Core 0.
+
+\begin{lstlisting}[language=C, caption={Tarea concurrente \texttt{gpsTask} anclada al Core 0 bajo FreeRTOS.}, label={lst:freertos_gps}]
+void gpsTask(void *pvParameters) {
+    while (true) {
+        while (Serial1.available()) {
+            gps.encode(Serial1.read());
+        }
+        vTaskDelay(pdMS_TO_TICKS(10)); // Cede el procesador 10 ms
+    }
+}
+
+// Inicializacion durante el setup():
+xTaskCreatePinnedToCore(
+    gpsTask,    // Puntero a la funcion de la tarea
+    "gpsTask",  // Nombre descriptivo
+    4096,       // Tamano de pila asignado (bytes)
+    NULL,       // Parametros de entrada
+    1,          // Prioridad de ejecucion
+    NULL,       // Descriptor de la tarea
+    0           // Nucleo asignado de forma fija (Core 0)
+);
+\end{lstlisting}
+
+\paragraph{Validación de Coordenadas y Protección con NACK}
+Cuando el nodo recibe una solicitud de telemetría por parte del concentrador (\texttt{CMD\_REQ\_TELEMETRY}), el firmware no envía la posición satelital a ciegas. Primero comprueba dos condiciones: que la posición reportada por el GPS sea válida y que los datos tengan menos de \SI{5}{\second} de antigüedad (\texttt{gps.location.age() < 5000}). Si el nodo aún no ha enganchado satélites o la señal se interrumpió temporalmente (por ejemplo, al estar bajo la sombra de un puente o vegetación muy tupida), el nodo no envía coordenadas en cero ni datos viejos; en su lugar, responde con un paquete de confirmación negativa (\texttt{NACK}) con la cadena de texto \texttt{GPS\_NO\_FIX} en su carga útil. Así, el concentrador queda enterado de la situación y puede reintentar la solicitud en el siguiente ciclo sin almacenar datos erróneos en la base de datos.
+
+\subsection{Diseño, Ruteo y Fabricación de la Tarjeta Principal (PCB Main)}
+\label{subsec:pcb_main_board}
+
+Con base en la arquitectura de multiplexación síncrona y los cálculos de los divisores resistivos desarrollados en la Sección \ref{sec:diseno_circuito}, la implementación física del nodo sensor se materializó en una placa de circuito impreso dedicada de dos capas en el software \textbf{Altium Designer} (Versión 1.0, noviembre de 2026). La fabricación se realizó bajo estándares comerciales de la empresa \textbf{JLCPCB}, empleando un sustrato de fibra de vidrio FR-4 con un espesor de \SI{1.6}{\milli\meter}, peso de cobre de \SI{1}{oz} (\SI{35}{\micro\meter}), acabado superficial de estañado HASL (\textit{Hot Air Solder Leveling}) y máscara de soldadura verde con serigrafía blanca.
+
+La placa presenta unas dimensiones compactas de $53.50 \times 70.00\,\text{mm}$ (Figura \ref{fig:pcb_main_draftsman}), integrando un plano de masa continuo (GND) en ambas caras que cumple una función crítica: blindar las líneas de alta impedancia de los electrodos analógicos (pH y oxígeno disuelto) frente al ruido de radiofrecuencia generado por las ráfagas de transmisión del transceptor LoRa a \SI{915}{\mega\hertz}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Main_draftsman.pdf}
+    \caption{Plano de fabricación y ensamble de la tarjeta principal del nodo sensor, mostrando vistas de capas de cobre Top/Bottom y proyecciones 3D isométricas.}
+    \label{fig:pcb_main_draftsman}
+\end{figure}
+
+El diseño electrónico de la tarjeta principal se organiza en tres subsistemas funcionales:
+
+\paragraph*{1. Gestión Energética y Cargador Solar MPPT Integrado (CN3791)}
+Para alimentar el nodo sensor y recargar la batería de litio mediante el panel solar exterior, en lugar de utilizar módulos comerciales externos con cableado suelto, se implementó directamente en la tarjeta el circuito de aplicación típico recomendado en la hoja de datos del controlador de carga \textbf{CN3791} (cuyo esquemático se presenta en la Figura \ref{fig:sch_main_p1}).
+
+El CN3791 es un circuito integrado reductor (\textit{PWM step-down}) diseñado específicamente para aplicaciones fotovoltaicas: monitorea la tensión de entrada y ajusta automáticamente la corriente entregada a la batería para que el panel solar trabaje en su punto de máxima potencia ($V_{\text{mp}}$), evitando que su voltaje colapse cuando la radiación solar disminuye o el día se nubla.
+
+El circuito implementado opera con base en los siguientes elementos del esquemático:
+\begin{itemize}
+    \item \textbf{Ajuste del voltaje de seguimiento ($V_{\text{MPPT}}$):} De acuerdo con la hoja de datos del fabricante, el punto de trabajo del panel solar se fija mediante el divisor resistivo formado por $R_3$ y $R_5$ conectado al pin \texttt{MPPT} (pin 6 del integrado U1 en la Figura \ref{fig:sch_main_p1}), aplicando la ecuación provista por el fabricante:
+    \begin{equation}
+        V_{\text{MPPT}} = 1.205 \times \left(1 + \frac{R_3}{R_5}\right)
+        \label{eq:vmppt_cn3791}
+    \end{equation}
+    Para el panel monocristalino seleccionado de \SI{6}{\volt} y \SI{0.95}{\watt}, cuyo punto de máxima transferencia de fábrica es de aproximadamente \SI{5.0}{\volt}, se utilizaron los valores comerciales recomendados en la nota de aplicación: $R_3 = \SI{176}{\kilo\ohm}$ y $R_5 = \SI{56}{\kilo\ohm}$. Sustituyendo estos valores se obtiene:
+    \begin{equation}
+        V_{\text{MPPT}} = 1.205 \times \left(1 + \frac{176}{56}\right) \approx \SI{4.99}{\volt}
+    \end{equation}
+    De este modo, si la luz solar baja y el panel intenta descender de \SI{4.99}{\volt}, el integrado reduce la corriente hacia la celda LiPo conectada en J9 (\SI{3.7}{\volt}, \SI{1500}{\milli\ampere\hour}) para mantener al panel en su nivel óptimo de captación energética.
+
+    \item \textbf{Componentes de conmutación y filtrado:} Siguiendo el diseño de referencia del integrado (Figura \ref{fig:sch_main_p1}), la etapa se completa con el transistor MOSFET de canal P Q1 (SL2305, compatible con la recomendación de la serie 2305 del fabricante), el inductor de potencia L1 (\SI{10}{\micro\henry}), el diodo Schottky D3 (SS54B), y la resistencia de sensado de corriente R2 (\SI{0.05}{\ohm}) que fija la corriente máxima de carga en $I_{\text{CH}} = \SI{120}{\milli\volt} / R_2 = \SI{2.4}{\ampere}$ según la especificación del circuito integrado ($I_{\text{CH}} = 120\,\text{mV}/R_{\text{CS}}$). El estado de la recarga se visualiza mediante dos LEDs: D1 (rojo, cargando) y D2 (verde, carga completa).
+
+    \item \textbf{Corte de aislamiento solar (\texttt{SOL\_DIS}):} Para que el microcontrolador pueda medir la tensión real de circuito abierto (OCV) de la batería sin la perturbación de la corriente inyectada por el panel, se agregó una etapa de desconexión electrónica gobernada por software (Figura \ref{fig:sch_main_p3}): formada por los transistores Q8, Q9 y Q10 junto con el diodo D4 (SS24), los cuales interrumpen temporalmente el paso fotovoltaico a petición del firmware.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[page=1, width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
+    \caption{Diagrama esquemático de la etapa de gestión de energía y cargador solar MPPT CN3791 en la tarjeta principal.}
+    \label{fig:sch_main_p1}
+\end{figure}
+
+\paragraph*{2. Unidad de Control, Multiplexor y Buses de Comunicación}
+La placa incorpora zócalos hembra tipo tira de pines para alojar directamente a la tarjeta Heltec Wireless Tracker v1.1 (MCU1, visible en la sección izquierda del esquemático de la Figura \ref{fig:sch_main_p2}). En este bloque se distribuyen las señales de control y buses del sistema:
+\begin{itemize}
+    \item \textbf{Multiplexor de señal analógica (U1, MM74HC4052M):} Ubicado a la izquierda de la Figura \ref{fig:sch_main_p2}, este circuito integrado multiplexor/demultiplexor dual de 4 canales es gobernado por el ESP32-S3 a través de las líneas de selección digital \texttt{S0} y \texttt{S1} (GPIO15 y GPIO16) y la señal de habilitación activa en bajo \texttt{MUX\_EN} (GPIO7). El multiplexor conmuta las entradas analógicas ya acondicionadas (\texttt{PH\_ACON}, \texttt{OD\_ACON}, \texttt{EC\_ACON}, \texttt{TB\_ACON}) hacia la línea común de salida \texttt{SIG\_OUT} (cableada al convertidor analógico-digital en el pin GPIO4 del MCU1). Simultáneamente, conmuta en sincronía las líneas de activación de potencia (\texttt{PH\_EN}, \texttt{OD\_EN}, etc.) hacia las compuertas de los transistores correspondientes.
+    \item \textbf{Puerto de comunicación con la cámara (J2):} Situado en la esquina inferior izquierda de la Figura \ref{fig:sch_main_p2}, corresponde a un conector polarizado JST B4B-XH de 4 pines que interconecta el bus serial asíncrono UART cruzado (\texttt{UART\_H2F} hacia el pin GPIO17 y \texttt{UART\_F2H} hacia el pin GPIO18), la línea de energización conmutada de \SI{5}{\volt} (\texttt{5V\_FN}) y la referencia común GND.
+    \item \textbf{Convertidor elevador auxiliar de \SI{5}{\volt} (U2):} Módulo elevador de tensión (\textit{step-up boost}) localizado en la parte inferior derecha de la Figura \ref{fig:sch_main_p2}. Se alimenta desde la línea de batería \texttt{IN\_BST} bajo el gobierno del pin digital \texttt{BST\_EN} (GPIO26) y del transistor de paso correspondiente, garantizando un riel estable de \SI{5}{\volt} tanto para las sondas analógicas como para la alimentación bajo demanda de la cámara.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[page=2, width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
+    \caption{Diagrama esquemático de la unidad de control, microcontrolador Heltec, multiplexor analógico dual e interfaces UART y elevador de voltaje en la tarjeta principal.}
+    \label{fig:sch_main_p2}
+\end{figure}
+
+\paragraph*{3. Conmutación de Potencia de Estado Sólido e Interfaz de Sensores}
+Para evitar el desgaste electroquímico acelerado de las sondas sumergidas en el cauce fluvial y eliminar consumos parásitos de corriente durante los periodos de reposo, ningún sensor permanece energizado permanentemente. En este subsistema (Figura \ref{fig:sch_main_p3}) se concentran las etapas de conmutación de potencia e interfaces analógicas:
+\begin{itemize}
+    \item \textbf{Conmutación de estado sólido por canal (Figura \ref{fig:sch_main_p3}):} Cada una de las interfaces de sensores (conectores polarizados JST-PH de 2.0 mm de paso, designados como J3 para pH, J4 para Oxígeno Disuelto, J5 para Conductividad Eléctrica, J6 para Turbidez y J7 para Temperatura) dispone de un par complementario de transistores MOSFET. El transistor de canal N de nivel lógico (AO3400A, como Q2, Q4, Q6, Q12 y Q14) es excitado por las líneas de control del multiplexor, saturando y conmutando a su vez la compuerta del transistor de potencia de canal P (AO3401A, como Q3, Q5, Q7, Q13 y Q15). Este diseño suministra el riel de \SI{5}{\volt} a cada sonda únicamente durante los milisegundos que toma estabilizar la lectura química.
+    \item \textbf{Acondicionamiento y filtrado de señal:} Cada línea de alimentación cuenta con un condensador cerámico de desacoplo de \SI{100}{\nano\farad} (C6 a C14) y una resistencia de descarga rápida a tierra de \SI{10}{\kilo\ohm}. Asimismo, los divisores resistivos de atenuación conformados por las resistencias R6 a R35 reducen la amplitud de las señales analógicas para ajustarlas a la ventana de medición segura del convertidor ADC del microcontrolador (\SI{0}{\volt} a \SI{3.1}{\volt}).
+    \item \textbf{Interruptores de periféricos auxiliares:} Se incorporaron etapas de conmutación MOSFET idénticas para gobernar el suministro eléctrico de la cámara (Q16 y Q17, activados por la señal \texttt{CAM\_EN}) y para habilitar el convertidor elevador de tensión (Q18, controlado por \texttt{BST\_EN}).
+    \item \textbf{Puntos de prueba metálicos (TP1 a TP21):} Para facilitar el diagnóstico, verificación de voltajes y rastreo de fallas en el laboratorio, se colocaron 21 puntos de prueba circulares de cobre distribuidos estratégicamente: TP1 y TP2 en la etapa de carga solar (Figura \ref{fig:sch_main_p1}), y TP3 a TP21 en la etapa de potencia y sensado (Figura \ref{fig:sch_main_p3}), permitiendo validar con multímetro u osciloscopio la llegada de alimentación a cada sonda, la conmutación de compuertas y el nivel de las señales analógicas atenuadas.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[page=3, width=0.95\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
+    \caption{Diagrama esquemático de la etapa de conmutación de potencia de estado sólido y acondicionamiento analógico de sensores.}
+    \label{fig:sch_main_p3}
+\end{figure}
+
+\paragraph*{4. Integración en Gabinete IP67}
+La tarjeta principal se monta en el fondo de un gabinete industrial con certificación de estanqueidad \textbf{IP67}. Para asegurar que la humedad y el polvo del entorno ribereño no penetren en el recinto:
+\begin{itemize}
+    \item Los cables de las cinco sondas y la entrada de dos hilos del panel solar ingresan a través de glándulas prensaestopas estancas tipo PG7 y M12 instaladas en la base inferior de la caja.
+    \item En el interior, cada sonda se conecta de forma segura a conectores de inserción polarizada JST-PH2.0 (J3 a J7), permitiendo sustituir o calibrar cualquier sensor de forma modular sin desmontar la placa.
+\end{itemize}
+
+\subsection{Supervisión del Nivel de Batería y Muestreo OCV}
+\label{subsec:supervision_bateria}
+
+El firmware del nodo sensor monitorea permanentemente el estado de carga del acumulador de litio mediante el convertidor analógico-digital (ADC) del ESP32-S3 en el pin GPIO1, el cual está conectado internamente al divisor resistivo propio de la placa Heltec ($390\,\text{k}\Omega / 100\,\text{k}\Omega$, factor de conversión nominal aproximado de 4.9). La lectura se realiza a través de la función calibrada de fábrica por eFuse \texttt{analogReadMilliVolts()}, mapeando el porcentaje de carga remanente entre \SI{3.2}{\volt} (0\%) y \SI{4.2}{\volt} (100\%) para su transmisión telemétrica periódica.
+
+Para asegurar que la medición refleje la energía química real de la celda y no una lectura sobrestimada por la corriente entrante del cargador solar MPPT, el firmware activa temporalmente la señal de corte \texttt{SOL\_DIS} antes de muestrear la batería. Al desacoplar el panel solar durante unos milisegundos, el microcontrolador lee la tensión de circuito abierto (\textit{Open Circuit Voltage}, OCV) estabilizada, tras lo cual reactiva de inmediato el paso de energía fotovoltaica.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% SECCION: UNIDAD DE CAPTURA DE IMAGEN %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Unidad de Captura de Imagen (Cámara)}
+\label{sec:unidad_captura_imagen}
+
+La captura de evidencia visual de residuos sólidos requiere un tratamiento especial debido a la demanda de memoria y consumo energético que implica manipular imágenes digitales. En concordancia con el diseño de procesamiento distribuido, se implementó una placa de cámara dedicada que funciona como periférico bajo demanda del nodo sensor.
+
+\subsection{Hardware de Captura y Enlace con el Nodo Maestro}
+Para esta unidad se seleccionó la placa \textbf{Freenove ESP32-S3 WROOM CAM}, equipada con un sensor de imagen CMOS OV5640 y memoria RAM pseudoestática externa (PSRAM de \SI{8}{\mega\byte} en modo OPI). Esta memoria permite alojar cuadros de alta resolución en formato JPEG sin saturar la memoria interna del microcontrolador.
+
+La comunicación física entre la tarjeta Heltec (nodo maestro) y la placa Freenove (cámara) se implementó a través de dos canales:
+\begin{itemize}
+    \item \textbf{Control de Alimentación por Hardware (\texttt{CAM\_EN}):} El pin GPIO6 de la Heltec controla la compuerta de un transistor conmutador que alimenta a la cámara. Durante los periodos de reposo, la cámara permanece completamente apagada, evitando cualquier consumo fantasma de corriente.
+    \item \textbf{Bus Serial Asíncrono (UART):} Se utiliza una conexión serie cruzada a \num{115200} baudios entre los pines de transmisión y recepción de ambas placas (GPIO17 para TX y GPIO18 para RX en la Heltec).
+\end{itemize}
+
+\subsection{Flujo de Adquisición y Transferencia en Bloques}
+Cuando el sistema requiere capturar una fotografía del cauce, el nodo maestro ejecuta la siguiente secuencia en su firmware:
+\begin{enumerate}
+    \item Conmuta la señal \texttt{CAM\_EN} a nivel alto para energizar la cámara y espera un lapso de \SI{2}{\second} para permitir la inicialización interna del sensor CMOS y la estabilización del balance automático de blancos.
+    \item Vacía el búfer serial para eliminar cualquier ruido remanente y envía a través de la UART el comando textual \texttt{TAKE\_PIC}.
+    \item La placa Freenove captura la escena, comprime la imagen a formato JPEG en su PSRAM y responde por el puerto serial con una cabecera que especifica la longitud exacta del archivo en bytes (con el formato \texttt{SIZE:<longitud>}).
+    \item El nodo maestro verifica que el tamaño recibido se encuentre dentro de un rango válido (menor a \SI{2}{\mega\byte}). A continuación, solicita la imagen en fragmentos sucesivos mediante el comando \texttt{GET\_CHUNK <offset> <longitud>}. Para garantizar la integridad de los datos en este bus serial, la función \texttt{getChunkFromCam} implementa hasta 3 intentos de relectura con tiempos de espera (\textit{timeouts}) dinámicos calculados según el tamaño del bloque.
+    \item Los datos recibidos se almacenan temporalmente en el sistema de archivos de memoria Flash del ESP32-S3 (\textbf{LittleFS}, bajo el archivo \texttt{/temp\_img.jpg}), liberando la memoria RAM y preparando la imagen para su segmentación y transmisión por LoRa.
+    \item Concluida la transferencia de la imagen a la memoria Flash, la señal \texttt{CAM\_EN} vuelve a nivel bajo para desenergizar de inmediato la cámara.
+\end{enumerate}
+
+En la Figura \ref{fig:secuencia_camara} se ilustra el diagrama de interacción temporal entre ambos microcontroladores durante este ciclo de adquisición y transferencia.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.85, every node/.style={transform shape},
+            box_master/.style={rectangle, draw=blue!80!black, fill=blue!10, text width=3.6cm, text centered, minimum height=1.0cm, font=\small\bfseries, rounded corners=3pt},
+            box_cam/.style={rectangle, draw=green!60!black, fill=green!12, text width=3.6cm, text centered, minimum height=1.0cm, font=\small\bfseries, rounded corners=3pt},
+            msg/.style={-latex, thick, draw=black!85},
+            msg_ret/.style={-latex, thick, dashed, draw=blue!85},
+            msg_pwr/.style={-latex, thick, draw=red!75!black},
+            ann/.style={font=\footnotesize, align=center, fill=white, inner sep=2pt, rounded corners=1pt},
+            note_box/.style={draw=black!40, fill=gray!8, rounded corners=2pt, font=\scriptsize, align=center, inner sep=3pt}
+        ]
+        % Líneas de vida separadas 9.5 cm
+        \node[box_master] (mcu) at (0, 0) {Heltec ESP32-S3\\(Nodo Maestro)};
+        \node[box_cam] (cam) at (9.5, 0) {Freenove CAM\\(Periférico de Visión)};
+
+        \draw[thick, dashed, draw=black!30] (0,-0.7) -- (0,-9.8);
+        \draw[thick, dashed, draw=black!30] (9.5,-0.7) -- (9.5,-9.8);
+
+        % 1. Encendido
+        \draw[msg_pwr] (0,-1.2) -- node[ann, above] {\texttt{CAM\_EN = HIGH} (Suministro de energía)} (9.5,-1.2);
+        \node[note_box, draw=orange!70, fill=orange!8] at (9.5,-2.0) {Espera de \SI{2.0}{\second} (Arranque interno\\y estabilización de sensor CMOS)};
+
+        % 2. Disparo
+        \draw[msg] (0,-2.9) -- node[ann, above] {Comando serie UART: \texttt{TAKE\_PIC}} (9.5,-2.9);
+        \node[note_box, draw=green!60!black, fill=green!6] at (9.5,-3.7) {Captura fotográfica y\\compresión JPEG en PSRAM};
+
+        % 3. Respuesta de tamaño
+        \draw[msg_ret] (9.5,-4.5) -- node[ann, above] {Respuesta: \texttt{SIZE:<longitud\_bytes>}} (0,-4.5);
+
+        % 4. Bloque repetitivo GET_CHUNK con espacio holgado
+        \draw[draw=blue!45, fill=blue!4, rounded corners=4pt, thick] (-0.8,-5.0) rectangle (10.3,-8.0);
+        \node[font=\scriptsize\bfseries, color=blue!75!black, anchor=north west] at (-0.6,-5.1) {Transferencia por bloques (hasta 3 reintentos):};
+
+        \draw[msg] (0,-6.0) -- node[ann, above] {\texttt{GET\_CHUNK <offset> <longitud>}} (9.5,-6.0);
+        \draw[msg_ret] (9.5,-6.8) -- node[ann, above] {Bloque de datos binarios (UART a \num{115200} baudios)} (0,-6.8);
+        \node[note_box, draw=blue!70, fill=white] at (4.75,-7.5) {Escritura progresiva en memoria Flash (\texttt{LittleFS: /temp\_img.jpg})};
+
+        % 5. Apagado seguro
+        \draw[msg_pwr] (0,-8.6) -- node[ann, above] {\texttt{CAM\_EN = LOW} (Corte total de alimentación)} (9.5,-8.6);
+        \node[note_box] at (9.5,-9.3) {Cámara apagada\\(Consumo residual: \SI{0}{\milli\ampere})};
+    \end{tikzpicture}
+    \caption{Diagrama de secuencia de interacción y control de energía entre el nodo maestro y la placa de cámara.}
+    \label{fig:secuencia_camara}
+\end{figure}
+
+\subsection{Control Remoto y Persistencia de Parámetros Fotográficos}
+Las condiciones de iluminación en un río varían notablemente a lo largo del día. Para evitar la necesidad de reprogramar físicamente las cámaras en campo, se implementó en el firmware un sistema de ajuste remoto de parámetros fotográficos.
+
+A través de comandos de control enviados por la red LoRa (\texttt{CMD\_CONFIG\_CAM}), el operador puede modificar en tiempo de ejecución variables como: resolución (desde QVGA hasta UXGA), calidad de compresión JPEG (factor de cuantización de 10 a 63), brillo, contraste, saturación, modo de balance de blancos (automático, soleado, nublado) y compensación de exposición. Estos ajustes se reciben en la Heltec, se transmiten a la cámara y se guardan en la memoria no volátil de la placa (NVS mediante la librería \texttt{Preferences}). De este modo, la cámara conserva su última configuración óptima incluso después de apagarse y volver a encenderse en el siguiente ciclo de muestreo.
+
+\subsection{Diseño y Fabricación de la Tarjeta de Control de Cámara (PCB Cam)}
+\label{subsec:pcb_cam_board}
+
+Para alojar la unidad de visión artificial de borde y proporcionar una interfaz de operación local en campo, se diseñó la tarjeta de circuito impreso dedicada \textbf{PCB Cam} en el software Altium Designer (dimensiones de $30.00 \times 60.65\,\text{mm}$, sustrato FR-4 de 2 capas fabricado en JLCPCB, Figura \ref{fig:pcb_cam_draftsman}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Cam_Draftsman.pdf}
+    \caption{Plano de fabricación y ensamble de la tarjeta de control de cámara, con vistas de capas de cobre y proyección 3D con pantalla OLED y encoder rotativo.}
+    \label{fig:pcb_cam_draftsman}
+\end{figure}
+
+Esta tarjeta presenta una distribución funcional de doble cara (cuyo diagrama esquemático completo se ilustra en la Figura \ref{fig:sch_cam_board}):
+\begin{itemize}
+    \item \textbf{Cara superior (procesamiento y visión):} Aloja el módulo microcontrolador MCU2 (Freenove ESP32-S3 WROOM CAM, ubicado en la parte central de la Figura \ref{fig:sch_cam_board}), equipado con el sensor CMOS OV5640 de alta resolución orientado hacia el exterior a través de la ventana transparente del gabinete IP67.
+    \item \textbf{Cara inferior (interfaz HMI local de calibración):} Incorpora una pantalla OLED I2C de 0.96 pulgadas ($128 \times 64$ píxeles, designada como U1 en el cuadrante superior izquierdo de la Figura \ref{fig:sch_cam_board}) y un encoder rotativo incremental con botón pulsador (ENC1, visible en la parte inferior izquierda del esquemático). Este subsistema cumple una función operativa fundamental durante la puesta en marcha: proporciona una interfaz de menús locales que permite al operador en campo navegar y ajustar variables de configuración del sensor óptico OV5640 (tales como resolución, calidad de compresión JPEG, brillo, contraste, saturación y balance de blancos), visualizando los valores numéricos y el estado del periférico en pantalla antes de cerrar y sellar el gabinete, sin depender de enlaces inalámbricos de radio ni requerir una computadora portátil conectada.
+    \item \textbf{Interconexión con la tarjeta principal:} La comunicación y el suministro de energía se realizan mediante un conector polarizado JST B4B-XH de 4 vías (J1, ubicado a la derecha en la Figura \ref{fig:sch_cam_board}): transmisión serial UART cruzada (\texttt{UART\_F2H} y \texttt{UART\_H2F}), línea de alimentación conmutada \texttt{VCC\_FN} (5 V administrados por los MOSFETs de la placa principal) y tierra común (GND).
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/Cam_board.pdf}
+    \caption{Diagrama esquemático de la tarjeta de control de cámara, mostrando la interconexión entre el ESP32-S3 CAM, la pantalla OLED, el encoder rotativo y el puerto UART.}
+    \label{fig:sch_cam_board}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% SECCION: PROTOCOLOS DE COMUNICACION Y CORRECCION DE ERRORES %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Protocolos de Comunicación, Topología Multi-Salto y Corrección de Errores}
+\label{sec:protocolos_comunicacion_errores}
+
+Uno de los mayores retos técnicos del proyecto es transmitir información telemétrica e imágenes de residuos a lo largo de un río utilizando radiofrecuencia LoRa, una tecnología diseñada originalmente para paquetes breves de bajo ancho de banda. Tomando como base la estructura conceptual de tramas y la topología lineal modeladas en la Sección \ref{sec:diseno_protocolo}, en esta sección se describe la materialización práctica del protocolo en el firmware: la sintonización fina de la capa física en la biblioteca \textbf{RadioLib}, el algoritmo de temporización (\textit{pacing}) dinámico, el mecanismo de retransmisión selectiva (Selective Repeat ARQ) con mapas de bits en memoria y la máquina de bajo consumo con detección de actividad en canal (CAD).
+
+\subsection{Configuración de la Capa Física LoRa (SX1262)}
+En la fase de análisis inicial se consideraron parámetros estándar para enlaces de largo alcance (ancho de banda de \SI{125}{\kilo\hertz} y factor de dispersión SF9 o SF10). Sin embargo, al incorporar el envío de imágenes fragmentadas, estos parámetros provocaban tiempos en el aire (\textit{Time-on-Air}) excesivos, superando varios minutos por fotografía y elevando drásticamente el riesgo de colisiones y el consumo de energía.
+
+Por esta razón, en la implementación real se ajustó la radio LoRa SX1262 bajo la biblioteca \textbf{RadioLib} con los parámetros mostrados en el Cuadro \ref{tab:parametros_lora}.
+
+\begin{table}[H]
+    \centering
+    \caption{Parámetros de configuración de la capa física LoRa para el enlace fluvial.}
+    \label{tab:parametros_lora}
+    \begin{tabular}{@{}llp{8cm}@{}}
+        \toprule
+        \textbf{Parámetro}        & \textbf{Valor}          & \textbf{Justificación Técnica}                                                                                         \\ \midrule
+        Frecuencia central        & \SI{915.0}{\mega\hertz} & Banda libre ISM asignada para la región en México.                                                                     \\
+        Ancho de banda (BW)       & \SI{500.0}{\kilo\hertz} & Maximiza la tasa efectiva de transferencia y reduce el tiempo en el aire.                                              \\
+        Factor de dispersión (SF) & 7                       & Ofrece el mejor balance entre sensibilidad de recepción y velocidad binaria.                                           \\
+        Tasa de codificación (CR) & 4/5 (código 5)          & Reduce la sobrecarga de redundancia manteniendo corrección básica de errores por bit.                                  \\
+        Palabra de sincronización & \texttt{0x12}           & Filtra transmisiones de otras redes LoRa ajenas al proyecto.                                                           \\
+        Potencia de salida        & \SI{10}{\decibel}m      & Potencia suficiente para el enlace de \SI{50}{\meter} a \SI{100}{\meter} entre nodos sin sobrecalentar el transceptor. \\
+        Preámbulo estándar        & 12 símbolos             & Sincronización rápida de receptor para paquetes de datos ordinarios.                                                   \\ \bottomrule
+    \end{tabular}
+\end{table}
+
+Con esta configuración, un paquete LoRa con la carga útil máxima del sistema (\SI{240}{\byte}) tiene un tiempo en el aire de apenas \SI{24.8}{\milli\second}, permitiendo transferir una fotografía de \SI{20}{\kilo\byte} en menos de \SI{5}{\second} bajo condiciones normales de propagación.
+
+\subsection{Estructura de Trama y Tipos de Mensajes}
+Para ordenar el intercambio de información entre los nodos y el concentrador, se diseñó una estructura de trama binaria compacta empaquetada a nivel de byte (\texttt{\#pragma pack(push, 1)}). Cada paquete transmitido por el aire inicia con una cabecera (\texttt{LoRaHeader}) de 9 bytes cuyos campos se describen en el Cuadro \ref{tab:trama_lora_header}.
+
+\begin{table}[H]
+    \centering
+    \caption{Estructura de la cabecera personalizada del protocolo LoRa (\texttt{LoRaHeader}).}
+    \label{tab:trama_lora_header}
+    \begin{tabular}{@{}cclp{7.5cm}@{}}
+        \toprule
+        \textbf{Campo}     & \textbf{Tamaño} & \textbf{Tipo de Dato} & \textbf{Descripción y Función}                                                                                   \\ \midrule
+        \texttt{syncWord}  & 2 bytes         & \texttt{uint8\_t[2]}  & Bytes de sincronización (\texttt{0xAA}, \texttt{0xBB}) para descartar ruido de radio antes de procesar la trama. \\
+        \texttt{srcId}     & 1 byte          & \texttt{uint8\_t}     & Identificador del nodo emisor original (0 para concentrador, 1 a 4 para nodos sensores).                         \\
+        \texttt{destId}    & 1 byte          & \texttt{uint8\_t}     & Identificador del nodo destinatario final.                                                                       \\
+        \texttt{nextHopId} & 1 byte          & \texttt{uint8\_t}     & Identificador del nodo físico que debe recibir y retransmitir el paquete en el siguiente salto.                  \\
+        \texttt{type}      & 1 byte          & \texttt{PacketType}   & Código de comando, respuesta o contenido del paquete.                                                            \\
+        \texttt{seqNum}    & 2 bytes         & \texttt{uint16\_t}    & Número de secuencia progresivo o índice del fragmento de imagen.                                                 \\
+        \texttt{ttl}       & 1 byte          & \texttt{uint8\_t}     & Tiempo de vida (\textit{Time-To-Live}), previene que paquetes perdidos recirculen indefinidamente.               \\ \bottomrule
+    \end{tabular}
+\end{table}
+
+El campo \texttt{type} clasifica el propósito de la trama mediante la enumeración \texttt{PacketType}. En la Tabla \ref{tab:tipos_paquete} se describe el catálogo completo de comandos de control emitidos por el concentrador, las respuestas y confirmaciones de la red, y las tramas de transporte de datos ambientales e imágenes (donde C indica Concentrador y N indica Nodo sensor).
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Catálogo de tipos de paquete del protocolo LoRa (\texttt{PacketType}).}
+    \label{tab:tipos_paquete}
+    \begin{tabular}{@{}llcp{7.2cm}@{}}
+        \toprule
+        \textbf{Identificador}       & \textbf{Código Hex} & \textbf{Dirección} & \textbf{Propósito Operativo}                                \\ \midrule
+        \multicolumn{4}{@{}l}{\textbf{Comandos de Control:}}                                                                                  \\
+        \texttt{CMD\_PING}           & \texttt{0x10}       & C $\rightarrow$ N  & Verificación de presencia y latencia del nodo.              \\
+        \texttt{CMD\_REQ\_TELEMETRY} & \texttt{0x11}       & C $\rightarrow$ N  & Solicitud de lectura fisicoquímica y GPS.                   \\
+        \texttt{CMD\_REQ\_IMAGE}     & \texttt{0x12}       & C $\rightarrow$ N  & Orden de captura fotográfica y streaming de imagen.         \\
+        \texttt{CMD\_REQ\_MISSING}   & \texttt{0x13}       & C $\rightarrow$ N  & Solicitud selectiva de retransmisión de fragmentos (ARQ).   \\
+        \texttt{CMD\_CONFIG\_CAM}    & \texttt{0x14}       & C $\rightarrow$ N  & Actualización remota de parámetros ópticos en NVS.          \\
+        \texttt{CMD\_GO\_TO\_SLEEP}  & \texttt{0x16}       & C $\rightarrow$ N  & Orden de suspensión coordinada de la red.                   \\
+        \texttt{CMD\_WAKEUP}         & \texttt{0x17}       & C $\rightarrow$ N  & Activación multi-salto con preámbulo largo (CAD).           \\ \midrule
+        \multicolumn{4}{@{}l}{\textbf{Respuestas y Confirmaciones:}}                                                                          \\
+        \texttt{ACK}                 & \texttt{0x20}       & N $\rightarrow$ C  & Confirmación positiva de recepción exitosa.                 \\
+        \texttt{NACK}                & \texttt{0x21}       & N $\rightarrow$ C  & Notificación de error (código de falla en payload).         \\
+        \texttt{ACK\_PROCESSING}     & \texttt{0x22}       & N $\rightarrow$ C  & Mensaje de gracia mientras la cámara adquiere el fotograma. \\
+        \texttt{ACK\_WAKEUP}         & \texttt{0x23}       & N $\rightarrow$ C  & Confirmación final de activación del nodo destino.          \\
+        \texttt{ACK\_WAKEUP\_HOP}    & \texttt{0x24}       & N $\rightarrow$ N  & Acuse de recibo de salto físico inmediato.                  \\ \midrule
+        \multicolumn{4}{@{}l}{\textbf{Tramas de Datos:}}                                                                                      \\
+        \texttt{DATA\_TELEMETRY}     & \texttt{0x30}       & N $\rightarrow$ C  & Mediciones de sensores ambientales ($25\text{ bytes}$).     \\
+        \texttt{DATA\_IMG\_START}    & \texttt{0x31}       & N $\rightarrow$ C  & Descriptor de inicio de imagen (total de fragmentos).       \\
+        \texttt{DATA\_IMG\_CHUNK}    & \texttt{0x32}       & N $\rightarrow$ C  & Bloque binario JPEG (hasta $240\text{ bytes}$).             \\
+        \texttt{DATA\_IMG\_END}      & \texttt{0x33}       & N $\rightarrow$ C  & Cierre de ráfaga y aviso de fin de transmisión.             \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Para garantizar la interoperabilidad y el mínimo consumo de ancho de banda en la red de radiofrecuencia, se descartó el uso de formatos textuales de intercambio (tales como JSON o XML). En su lugar, el firmware implementa la directiva de compilación \texttt{\#pragma pack(push, 1)}, la cual anula el relleno automático (\textit{byte padding}) que introduce la arquitectura de 32 bits del microcontrolador ESP32-S3. Esto asegura que cada campo ocupe su longitud exacta en memoria contigua y que la cabecera fija de red totalice estrictamente 9 bytes (Código \ref{lst:lora_header}).
+
+\begin{lstlisting}[language=C, caption={Definición de la cabecera fija (\texttt{LoRaHeader}) con empaquetamiento estricto a nivel de byte.}, label={lst:lora_header}]
+#pragma pack(push, 1)
+struct LoRaHeader {
+    uint8_t syncWord[2]; // 0xAA 0xBB (filtrado de ruido de radio)
+    uint8_t srcId;       // ID del nodo emisor (0 = Concentrador)
+    uint8_t destId;      // ID del nodo destinatario final
+    uint8_t nextHopId;   // ID del siguiente salto fisico en la cadena
+    uint8_t type;        // Codigo de comando o tipo de dato (PacketType)
+    uint16_t seqNum;     // Secuencia de paquete o indice de chunk
+    uint8_t ttl;         // Tiempo de vida (Time-To-Live)
+};
+#pragma pack(pop)
+\end{lstlisting}
+
+En la Figura \ref{fig:diagrama_tramas_lora} se presenta la anatomía a nivel de byte de la trama general de transmisión (\texttt{LoRaPacket}) junto con la descomposición estructural de los dos principales tipos de carga útil: la telemetría ambiental multivariable (\texttt{SensorPayload}) y los bloques de fragmentación de imagen JPEG (\texttt{DATA\_IMG\_CHUNK}).
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.82, every node/.style={transform shape},
+            box_main/.style={draw=blue!85!black, fill=blue!12, rectangle, minimum height=0.9cm, font=\scriptsize\bfseries, align=center},
+            box_hdr/.style={draw=blue!80!black, fill=blue!18, rectangle, minimum height=0.95cm, font=\scriptsize\bfseries, align=center, inner sep=1.5pt},
+            box_tele/.style={draw=green!60!black, fill=green!15, rectangle, minimum height=0.9cm, font=\scriptsize\bfseries, align=center, inner sep=1.5pt},
+            box_img/.style={draw=purple!80!black, fill=purple!12, rectangle, minimum height=0.9cm, font=\scriptsize\bfseries, align=center, inner sep=2pt},
+            bracket/.style={draw=black!75, thick},
+            lbl_off/.style={font=\tiny, color=gray!90!black, align=center}
+        ]
+        % ==========================================
+        % NIVEL 1: FORMATO GENERAL LoRaPacket
+        % ==========================================
+        \node[anchor=west, font=\footnotesize\bfseries, color=blue!85!black] at (0, 9.8) {1. Anatomía General del Paquete de Transmisión (\texttt{LoRaPacket}):};
+
+        \node[box_main, minimum width=4.5cm, fill=blue!20] (gen_hdr) at (2.25, 8.8) {Cabecera Fija (\texttt{LoRaHeader})\\[1pt]\scriptsize 9 Bytes};
+        \node[box_main, minimum width=9.5cm, fill=orange!20, draw=orange!80!black] (gen_pld) at (9.25, 8.8) {Carga Útil Dinámica (\texttt{payload})\\[1pt]\scriptsize Longitud variable: 0 a 240 Bytes (\texttt{LORA\_MAX\_PAYLOAD})};
+
+        \draw[bracket] (0, 7.9) -- (4.5, 7.9) node[midway, below=2pt, lbl_off] {Offsets: 0 a 8};
+        \draw[bracket] (4.5, 7.9) -- (14.0, 7.9) node[midway, below=2pt, lbl_off] {Offsets: 9 a $9 + L_{\text{payload}} - 1$ (Máx. 248)};
+
+        % ==========================================
+        % NIVEL 2: DESGLOSE DE LA CABECERA (LoRaHeader)
+        % ==========================================
+        \node[anchor=west, font=\footnotesize\bfseries, color=blue!85!black] at (0, 6.8) {2. Desglose de Campos de la Cabecera Fija (\texttt{LoRaHeader}, Total: 9 Bytes):};
+
+        % Ancho total = 14.0cm:
+        % syncWord (2.4cm), srcId (1.6cm), destId (1.6cm), nextHopId (2.0cm), type (1.6cm), seqNum (2.4cm), ttl (1.6cm) -> 13.2cm + espaciado centrado (margen 0.4cm izq/der)
+        \node[box_hdr, minimum width=2.5cm] (f_sync) at (1.25, 5.7) {\texttt{syncWord}\\[1pt]\tiny 2 B (\texttt{0xAABB})};
+        \node[box_hdr, minimum width=1.7cm] (f_src)  at (3.35, 5.7) {\texttt{srcId}\\[1pt]\tiny 1 Byte};
+        \node[box_hdr, minimum width=1.7cm] (f_dst)  at (5.05, 5.7) {\texttt{destId}\\[1pt]\tiny 1 Byte};
+        \node[box_hdr, minimum width=2.1cm] (f_hop)  at (6.95, 5.7) {\texttt{nextHopId}\\[1pt]\tiny 1 Byte};
+        \node[box_hdr, minimum width=1.7cm] (f_type) at (8.85, 5.7) {\texttt{type}\\[1pt]\tiny 1 Byte};
+        \node[box_hdr, minimum width=2.3cm] (f_seq)  at (10.85, 5.7) {\texttt{seqNum}\\[1pt]\tiny 2 Bytes};
+        \node[box_hdr, minimum width=1.7cm] (f_ttl)  at (12.85, 5.7) {\texttt{ttl}\\[1pt]\tiny 1 Byte};
+
+        \node[lbl_off] at (1.25, 4.85) {Offsets 0--1};
+        \node[lbl_off] at (3.35, 4.85) {Offset 2};
+        \node[lbl_off] at (5.05, 4.85) {Offset 3};
+        \node[lbl_off] at (6.95, 4.85) {Offset 4};
+        \node[lbl_off] at (8.85, 4.85) {Offset 5};
+        \node[lbl_off] at (10.85, 4.85) {Offsets 6--7};
+        \node[lbl_off] at (12.85, 4.85) {Offset 8};
+
+        % ==========================================
+        % NIVEL 3: PAYLOAD DE TELEMETRIA
+        % ==========================================
+        \node[anchor=west, font=\footnotesize\bfseries, color=green!60!black] at (0, 3.9) {3. Carga Útil de Telemetría Ambiental (\texttt{SensorPayload}, 25 Bytes $\rightarrow$ Trama Total: 34 Bytes):};
+
+        % Ancho total = 14.0cm:
+        % lat (1.8cm), lon (1.8cm), ph (1.4cm), od (1.9cm), turb (1.8cm), cond (2.0cm), temp (1.8cm), bat (1.5cm) = 14.0cm
+        \node[box_tele, minimum width=1.8cm] (p_lat)  at (0.9, 2.8) {\texttt{latitude}\\[1pt]\tiny 4 B (\texttt{float})};
+        \node[box_tele, minimum width=1.8cm] (p_lon)  at (2.7, 2.8) {\texttt{longitude}\\[1pt]\tiny 4 B (\texttt{float})};
+        \node[box_tele, minimum width=1.4cm] (p_ph)   at (4.3, 2.8) {\texttt{ph}\\[1pt]\tiny 4 B (\texttt{float})};
+        \node[box_tele, minimum width=1.9cm] (p_od)   at (5.95, 2.8) {\texttt{oxígeno}\\[1pt]\tiny 4 B (\texttt{float})};
+        \node[box_tele, minimum width=1.8cm] (p_tur)  at (7.8, 2.8) {\texttt{turbidity}\\[1pt]\tiny 2 B (\texttt{u16})};
+        \node[box_tele, minimum width=2.0cm] (p_ec)   at (9.7, 2.8) {\texttt{conductiv.}\\[1pt]\tiny 2 B (\texttt{u16})};
+        \node[box_tele, minimum width=1.8cm] (p_temp) at (11.6, 2.8) {\texttt{temperat.}\\[1pt]\tiny 4 B (\texttt{float})};
+        \node[box_tele, minimum width=1.6cm] (p_bat)  at (13.3, 2.8) {\texttt{battery}\\[1pt]\tiny 1 B (\texttt{u8})};
+
+        \node[lbl_off] at (0.9, 2.05) {B 0--3};
+        \node[lbl_off] at (2.7, 2.05) {B 4--7};
+        \node[lbl_off] at (4.3, 2.05) {B 8--11};
+        \node[lbl_off] at (5.95, 2.05) {B 12--15};
+        \node[lbl_off] at (7.8, 2.05) {B 16--17};
+        \node[lbl_off] at (9.7, 2.05) {B 18--19};
+        \node[lbl_off] at (11.6, 2.05) {B 20--23};
+        \node[lbl_off] at (13.3, 2.05) {B 24};
+
+        % ==========================================
+        % NIVEL 4: PAYLOAD DE IMAGEN
+        % ==========================================
+        \node[anchor=west, font=\footnotesize\bfseries, color=purple!75!black] at (0, 1.1) {4. Carga Útil de Fragmento de Imagen (\texttt{DATA\_IMG\_CHUNK}, hasta 240 Bytes $\rightarrow$ Trama Total: hasta 249 Bytes):};
+
+        \node[box_img, minimum width=14.0cm] (p_img) at (7.0, 0.2) {
+            \textbf{Carga Binaria Cruda del Fragmento JPEG} (Longitud variable de 1 a 240 Bytes)\\[1pt]
+            \scriptsize El fragmento se ordena y ubica unívocamente en destino mediante el campo \texttt{seqNum} (0 a $N-1$) de la cabecera
+        };
+    \end{tikzpicture}
+    \caption{Diagrama de arquitectura binaria y distribución de campos de las tramas del protocolo LoRa personalizado.}
+    \label{fig:diagrama_tramas_lora}
+\end{figure}
+
+\subsection{Topología Lineal Multi-Salto y Prevención de Colisiones (Pacing Dinámico)}
+Dado que el despliegue físico de los nodos sigue el curso lineal del río, la red opera bajo una topología en cadena (\textit{multi-hop}):
+\begin{equation}
+    [\text{Concentrador 0}] \longleftrightarrow [\text{Nodo 1}] \longleftrightarrow [\text{Nodo 2}] \longleftrightarrow [\text{Nodo 3}] \longleftrightarrow [\text{Nodo 4}]
+\end{equation}
+
+El enrutamiento se determina de forma estricta según el identificador de cada nodo: cuando un nodo genera o retransmite un mensaje hacia el concentrador ($\text{destId} = 0$), el siguiente salto físico (\texttt{nextHopId}) se calcula automáticamente como $\text{MY\_NODE\_ID} - 1$. Si viaja en sentido opuesto alejándose del concentrador, se calcula como $\text{MY\_NODE\_ID} + 1$. Cada nodo descarta de inmediato cualquier paquete cuyo \texttt{nextHopId} no coincida con su propio identificador físico, impidiendo ecos o retransmisiones duplicadas.
+
+En redes lineales donde los nodos comparten el mismo canal de radiofrecuencia, existe un alto riesgo de colisión cuando un nodo emisor envía nuevos paquetes mientras los nodos intermedios aún están retransmitiendo el paquete anterior. Para solucionar este problema, se implementó en el firmware un mecanismo de \textbf{espaciado temporal dinámico} (\textit{dynamic transmission pacing}).
+
+La constante \texttt{DELAY\_TX} impone una pausa calculada antes de cada envío en función de la cantidad de saltos requeridos para alcanzar el concentrador:
+\begin{itemize}
+    \item \textbf{Nodo 1 (1 salto directo):} \texttt{DELAY\_TX} = \SI{40}{\milli\second}.
+    \item \textbf{Nodo 2 (2 saltos):} \texttt{DELAY\_TX} = \SI{150}{\milli\second}.
+    \item \textbf{Nodo 3 (3 saltos):} \texttt{DELAY\_TX} = \SI{300}{\milli\second}.
+    \item \textbf{Nodo 4 (4 saltos):} \texttt{DELAY\_TX} = \SI{450}{\milli\second}.
+\end{itemize}
+Este escalonamiento garantiza que la línea fluvial de comunicación quede desocupada antes de inyectar el siguiente bloque de datos al espectro radioeléctrico.
+
+\subsection{Corrección de Errores Mediante Retransmisión Selectiva (Selective Repeat ARQ)}
+Para el envío de fotografías, la imagen almacenada en la memoria Flash se divide en fragmentos iguales con una carga útil máxima de \SI{240}{\byte} (\texttt{LORA\_MAX\_PAYLOAD}). Cada fragmento se envía dentro de un paquete \texttt{DATA\_IMG\_CHUNK} identificado con un número de secuencia progresivo (\texttt{seqNum}).
+
+Dado que el medio inalámbrico sobre cuerpos de agua está expuesto a atenuaciones por humedad, vegetación ribereña o interferencias repentinas, es posible que algunos fragmentos se pierdan en el camino. Reenviar la imagen completa ante una falla resultaría altamente ineficiente. Por esta razón, se diseñó e implementó un protocolo de \textbf{retransmisión selectiva} (\textit{Selective Repeat ARQ}):
+\begin{enumerate}
+    \item El nodo concentrador recibe el paquete inicial \texttt{DATA\_IMG\_START}, el cual indica la cantidad total de fragmentos esperados. Con este dato, inicializa una lista o mapa de bits en su memoria.
+    \item Conforme arriban los paquetes \texttt{DATA\_IMG\_CHUNK}, el concentrador marca cada bloque recibido y lo almacena en su memoria microSD.
+    \item Al recibir el paquete final \texttt{DATA\_IMG\_END}, el concentrador realiza una comprobación de integridad. Si la lista contiene huecos correspondientes a paquetes perdidos, no descarta la imagen; en su lugar, construye un paquete de comando \texttt{CMD\_REQ\_MISSING} cuyo payload contiene los índices exactos de los bloques ausentes y lo envía al nodo sensor.
+    \item El nodo emisor lee los índices requeridos desde su archivo temporal en Flash (\texttt{/temp\_img.jpg}) y retransmite exclusivamente dichos fragmentos.
+    \item El ciclo se repite hasta que el concentrador verifica que el 100\% de los fragmentos fueron recibidos correctamente, momento en el cual emite una confirmación final (\texttt{ACK}) y el nodo sensor procede a borrar la imagen temporal y retornar al estado de bajo consumo.
+\end{enumerate}
+
+La Figura \ref{fig:diagrama_arq_selectivo} describe el intercambio de tramas y la recuperación autónoma ante la pérdida de un fragmento en el enlace de radio.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.85, every node/.style={transform shape},
+            box_sensor/.style={rectangle, draw=blue!80!black, fill=blue!12, text width=3.5cm, text centered, minimum height=1.0cm, font=\small\bfseries, rounded corners=3pt},
+            box_conc/.style={rectangle, draw=orange!80!black, fill=orange!18, text width=3.5cm, text centered, minimum height=1.0cm, font=\small\bfseries, rounded corners=3pt},
+            msg/.style={-latex, thick, draw=blue!85!black},
+            msg_err/.style={-latex, thick, dashed, draw=red!80},
+            msg_cmd/.style={-latex, thick, draw=orange!85!black},
+            msg_ok/.style={-latex, thick, draw=green!60!black},
+            ann/.style={font=\footnotesize, align=center, fill=white, inner sep=2pt, rounded corners=1pt},
+            note_box/.style={draw=black!40, fill=gray!8, rounded corners=2pt, font=\scriptsize, align=center, inner sep=3pt}
+        ]
+        % Líneas de vida separadas 9.5 cm
+        \node[box_sensor] (sensor) at (0, 0) {Nodo Sensor\\(Transmisor)};
+        \node[box_conc] (conc) at (9.5, 0) {Nodo Concentrador\\(Receptor)};
+
+        \draw[thick, dashed, draw=black!30] (0,-0.7) -- (0,-10.0);
+        \draw[thick, dashed, draw=black!30] (9.5,-0.7) -- (9.5,-10.0);
+
+        % Envíos normales
+        \draw[msg] (0,-1.2) -- node[ann, above] {\texttt{DATA\_IMG\_START} (Total de fragmentos: $N$)} (9.5,-1.2);
+        \draw[msg] (0,-2.0) -- node[ann, above] {\texttt{DATA\_IMG\_CHUNK} (\texttt{seqNum = 0})} (9.5,-2.0);
+        \draw[msg] (0,-2.8) -- node[ann, above] {\texttt{DATA\_IMG\_CHUNK} (\texttt{seqNum = 1})} (9.5,-2.8);
+
+        % Paquete perdido (falla a mitad del camino con texto arriba y holgura)
+        \draw[msg_err] (0,-3.7) -- (5.0,-3.7);
+        \node[draw=red!80, fill=red!15, circle, inner sep=2pt, font=\bfseries\small, text=red!80!black] at (5.3,-3.7) {$\times$};
+        \node[font=\scriptsize\bfseries, color=red!75!black, fill=white, draw=red!30, rounded corners=2pt, inner sep=2pt] at (7.6,-3.7) {Pérdida de paquete};
+
+        \draw[msg] (0,-4.7) -- node[ann, above] {\texttt{DATA\_IMG\_CHUNK} (\texttt{seqNum = 3})} (9.5,-4.7);
+        \draw[msg] (0,-5.5) -- node[ann, above] {\texttt{DATA\_IMG\_END}} (9.5,-5.5);
+
+        % Concentrador detecta bloque faltante
+        \node[note_box, draw=orange!80, fill=orange!10] at (9.5,-6.3) {Verificación en mapa de bits:\\Falta bloque \texttt{seqNum = 2}};
+
+        % Petición de retransmisión
+        \draw[msg_cmd] (9.5,-7.1) -- node[ann, above] {\texttt{CMD\_REQ\_MISSING} (Fragmentos ausentes: \{2\})} (0,-7.1);
+
+        % Retransmisión selectiva del bloque 2
+        \draw[msg] (0,-8.0) -- node[ann, above] {\texttt{DATA\_IMG\_CHUNK} (\texttt{seqNum = 2}) [Retransmisión]} (9.5,-8.0);
+
+        \node[note_box, draw=green!60!black, fill=green!8] at (9.5,-8.8) {Imagen 100\% íntegra.\\Reensamblado exitoso};
+
+        % Confirmación ACK
+        \draw[msg_ok] (9.5,-9.5) -- node[ann, above] {\texttt{ACK} (Confirmación final de recepción)} (0,-9.5);
+    \end{tikzpicture}
+    \caption{Diagrama del protocolo de retransmisión selectiva (\textit{Selective Repeat ARQ}) para la recuperación de bloques de imagen perdidos.}
+    \label{fig:diagrama_arq_selectivo}
+\end{figure}
+
+\subsection{Mecanismo de Bajo Consumo mediante CAD y Despertar Sincronizado}
+Los nodos sensores alimentados por celda solar y batería requieren permanecer la mayor parte del tiempo en estado de reposo para maximizar su autonomía. En lugar de mantener el receptor LoRa activo de forma continua (lo que consumiría cerca de \SI{15}{\milli\ampere} de forma permanente), se implementó el modo de detección de actividad en el canal (\textbf{CAD}, \textit{Channel Activity Detection}).
+
+El funcionamiento de este mecanismo opera bajo los siguientes principios:
+\begin{itemize}
+    \item \textbf{Ciclo de Reposo del Sensor:} El nodo sensor duerme durante \SI{1500}{\milli\second} (\texttt{CAD\_SLEEP\_MS}) con su radio en bajo consumo. Al despertar, ejecuta un escaneo CAD rápido que toma menos de \SI{5}{\milli\second} para detectar si existe una portadora LoRa válida en el canal. Si el canal está libre, vuelve a dormir de inmediato.
+    \item \textbf{Despertar Sincronizado por Preámbulo Extendido:} Cuando el concentrador necesita comunicarse con la red, emite el comando \texttt{CMD\_WAKEUP} precedido de un preámbulo extendido de \num{7500} símbolos (\texttt{CAD\_PREAMBLE\_SYMBOLS}). Considerando que la duración de un símbolo con SF7 y ancho de banda de \SI{500}{\kilo\hertz} es de \SI{0.256}{\milli\second}, este preámbulo prolonga la transmisión de la portadora durante:
+          \begin{equation}
+              T_{\text{preámbulo}} = 7500 \times \SI{0.256}{\milli\second} = \SI{1920}{\milli\second}
+          \end{equation}
+          Como la duración del preámbulo (\SI{1920}{\milli\second}) supera el intervalo de reposo de los nodos (\SI{1500}{\milli\second}) con un margen garantizado de \SI{420}{\milli\second}, se asegura matemáticamente que todos los nodos intercepten la señal durante su escaneo CAD periódico, activando sus receptores para iniciar la ronda de muestreo sin desincronización.
+\end{itemize}
+
+En la Figura \ref{fig:temporizacion_cad} se aprecia la relación temporal entre el ciclo de reposo/escaneo del nodo sensor y el preámbulo extendido de activación emitido por el concentrador.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.85, every node/.style={transform shape},
+            timeline/.style={thick, -latex, draw=black!75},
+            block_tx/.style={rectangle, draw=orange!80!black, fill=orange!22, minimum height=0.9cm, font=\scriptsize\bfseries, align=center, rounded corners=2pt},
+            block_cmd/.style={rectangle, draw=blue!80!black, fill=blue!18, minimum height=0.9cm, font=\scriptsize\bfseries, align=center, rounded corners=2pt},
+            block_cad/.style={rectangle, draw=red!80!black, fill=red!25, minimum height=0.75cm, font=\scriptsize\bfseries, align=center, rounded corners=1pt},
+            block_sleep/.style={rectangle, draw=black!40, fill=gray!12, minimum height=0.75cm, font=\scriptsize, align=center, rounded corners=2pt}
+        ]
+        % Titulos con amplio despeje
+        \node[anchor=west, font=\small\bfseries] at (0, 5.0) {Transmisión del Concentrador (Comando de Despertar):};
+        \node[anchor=south west, font=\small\bfseries] at (0, 0.4) {Ciclo del Sensor:};
+
+        % Ejes de tiempo ampliamente separados (y=3.2 y y=-0.6)
+        \draw[timeline] (0, 3.2) -- (12.8, 3.2) node[right, font=\footnotesize] {Tiempo ($t$)};
+        \draw[timeline] (0, -0.6) -- (12.8, -0.6) node[right, font=\footnotesize] {Tiempo ($t$)};
+
+        % Cotas de tiempo Concentrador (arriba de su eje)
+        \draw[latex-latex, thick, draw=blue!75!black] (1.0, 4.2) -- (8.6, 4.2) node[midway, above=1pt, font=\scriptsize\bfseries] {$T_{\text{preámbulo}} = 1920\text{ ms}$};
+        \draw[latex-latex, thick, draw=red!75!black] (6.0, 4.2) -- (8.6, 4.2) node[midway, below=1pt, font=\scriptsize\bfseries] {Margen: $420\text{ ms}$};
+
+        % Bloques Concentrador
+        \node[block_tx, minimum width=7.4cm] (preamble) at (4.8, 3.2) {Preámbulo Extendido (7500 símbolos)\\[2pt]Duración de emisión: $1920\text{ ms}$};
+        \node[block_cmd, minimum width=2.2cm] (cmd) at (9.9, 3.2) {Paquete\\\texttt{CMD\_WAKEUP}};
+
+        % Bloques Sensor (abajo)
+        \node[block_sleep, minimum width=2.1cm] at (1.3, -0.6) {Reposo\\($1500\text{ ms}$)};
+        \node[block_cad, minimum width=0.8cm] (cad1) at (2.8, -0.6) {CAD};
+        \node[block_sleep, minimum width=2.2cm] at (4.4, -0.6) {Reposo\\($1500\text{ ms}$)};
+        \node[block_cad, draw=green!60!black, fill=green!40, minimum width=0.8cm] (cad2) at (6.0, -0.6) {CAD};
+        \node[block_cmd, minimum width=4.6cm, fill=green!12, draw=green!60!black] at (9.2, -0.6) {Receptor Activo\\(\texttt{CMD\_WAKEUP} y comandos)};
+
+        % Cota de tiempo Sleep del sensor (abajo)
+        \draw[latex-latex, thick, draw=black!70] (2.8, -1.5) -- (6.0, -1.5) node[midway, below=1pt, font=\scriptsize\bfseries] {$T_{\text{sleep}} = 1500\text{ ms}$};
+
+        % Línea de sincronización vertical despejada
+        \draw[dashed, draw=green!60!black, thick] (6.0, 2.5) -- (6.0, -0.2);
+        \node[draw=green!60!black, fill=white, rounded corners=2pt, font=\scriptsize\bfseries, align=center] at (6.0, 1.3) {Detección de Portadora\\(Interrupción CAD $\rightarrow$ Despertar)};
+    \end{tikzpicture}
+    \caption{Diagrama de temporización y sincronización entre el preámbulo extendido del concentrador y la detección de actividad de canal (CAD) en los nodos sensores.}
+    \label{fig:temporizacion_cad}
+\end{figure}
+
+\subsubsection{Máquina de Estados Finita (FSM) del Firmware}
+\label{subsubsec:maquina_estados_firmware}
+
+Uno de los principales desafíos al diseñar un nodo sensor que opera en campo con batería es el balance energético. Si el dispositivo mantiene su procesador, pantalla y receptor de radio encendidos de forma ininterrumpida, la batería se agotaría en pocas horas debido al consumo constante ($\approx \SI{70}{\milli\ampere}$). Por otro lado, si el nodo se apagara por completo durante horas, el concentrador no tendría forma de comunicarse con él de manera remota para solicitar una medición o una fotografía fuera de horario.
+
+Para resolver este problema sin utilizar retardos bloqueantes (\texttt{delay()}) que congelen el procesador, se implementó en la función \texttt{loop()} una máquina de estados finita no bloqueante gobernada por temporizadores con \texttt{millis()}. Esta máquina opera a través de tres estados fundamentales (ilustrados en la Figura \ref{fig:estados_sleep_cad}):
+
+\begin{enumerate}
+    \item \textbf{Estado Activo (Escucha y Operación Continua):}
+          Es el estado en el que arranca el nodo tras la inicialización en \texttt{setup()} o tras recibir una solicitud de la red. En este modo, el receptor LoRa permanece activo a la escucha (\texttt{startReceive()}) y el microcontrolador atiende de inmediato las interrupciones por hardware en el pin \texttt{LORA\_DIO1} para procesar paquetes entrantes. La pantalla muestra la leyenda \texttt{ESCUCHANDO / Listo} (Figura \ref{fig:pantallas_tft_estados}(a)). Cada vez que el nodo transmite o procesa un paquete, actualiza la variable temporal \texttt{lastActiveTime}.
+
+    \item \textbf{Transición a Modo de Bajo Consumo (\textit{Light Sleep}):}
+          En cada iteración del lazo principal se evalúa si han transcurrido más de \SI{180}{\second} (3 minutos) sin actividad de red (\texttt{IDLE\_TIMEOUT\_MS}). Además, se comprueba que no se encuentre activo el \textit{periodo de gracia} (\texttt{isGracePeriodActive}), una ventana de seguridad de \SI{35}{\second} posterior a una recepción previa, la cual evita que el nodo se duerma en medio de secuencias compuestas o retransmisiones continuas. Al cumplirse ambas condiciones:
+          \begin{itemize}
+              \item Se apaga la iluminación de la pantalla TFT (\texttt{BACKLIGHT\_PIN = LOW}) mostrando previamente el estado \texttt{DURMIENDO / Bajo consumo} (Figura \ref{fig:pantallas_tft_estados}(b)).
+              \item El transceptor SX1262 pasa a reposo profundo mediante \texttt{radio.sleep()} ($\approx \SI{1}{\micro\ampere}$).
+              \item El procesador ESP32-S3 entra en modo de reposo ligero (\textit{Light Sleep}) mediante la función \texttt{esp\_light\_sleep\_start()}, configurando un temporizador de despertar de \SI{1500}{\milli\second}. En este modo, la memoria RAM se conserva energizada y el consumo total del nodo cae de $\SI{70}{\milli\ampere}$ a solo $\SI{1.5}{\milli\ampere}$.
+          \end{itemize}
+
+    \item \textbf{Verificación Periódica de Actividad de Canal (CAD cada \SI{1.5}{\second}):}
+          Para no quedar incomunicado, el nodo despierta cada \SI{1500}{\milli\second} por medio de su temporizador interno. Al despertar, estabiliza el radio durante \SI{10}{\milli\second} para evitar corrimientos en el oscilador TCXO y ejecuta un escaneo rápido de actividad en el canal (\textbf{CAD}, \textit{Channel Activity Detection}) configurado en modo \texttt{CAD\_ONLY}, el cual dura apenas \SI{1.5}{\milli\second}:
+          \begin{itemize}
+              \item \textbf{Canal libre (sin portadora):} Comprueba que nadie está transmitiendo en el río. El transceptor LoRa vuelve a reposo de inmediato y el microcontrolador regresa a dormir por otro intervalo de \SI{1500}{\milli\second}.
+              \item \textbf{Portadora detectada (\texttt{CAD\_DETECTED}):} Reconoce que el concentrador comenzó a transmitir una trama con preámbulo extendido de \num{7500} símbolos. En ese instante, conmuta dinámicamente al \textbf{Estado Activo}, pasa a modo de recepción continua con \texttt{startReceive()}, captura el paquete entrante y atiende la petición solicitada.
+          \end{itemize}
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.88, every node/.style={transform shape},
+            state/.style={rectangle, draw=blue!80!black, fill=blue!8, thick, rounded corners=4pt, align=center, minimum height=1.1cm, text width=4.3cm, font=\small},
+            decision/.style={diamond, draw=orange!85!black, fill=orange!12, thick, aspect=1.5, align=center, text width=3.2cm, font=\scriptsize, inner sep=1pt},
+            arrow/.style={-latex, thick, draw=blue!85!black},
+            lbl/.style={font=\scriptsize\bfseries, fill=white, inner sep=2pt, rounded corners=1pt}
+        ]
+
+        % Columna izquierda (x = 0): Modo Activo y Recepción
+        \node[state] (activo) at (0, 0) {\textbf{Estado Activo}\\[2pt]\footnotesize Escucha continua / transmisión LoRa (\texttt{lastActiveTime})};
+
+        \node[decision] (d_idle) at (0, -3.4) {¿Inactividad $> \SI{180}{\second}$\\y sin periodo de gracia?};
+
+        \node[state] (rx) at (0, -9.2) {\textbf{Recepción y Atención}\\[2pt]\footnotesize Preámbulo de $7500$ símbolos\\Espera de paquete (\texttt{startReceive})};
+
+        % Columna derecha (x = 6.4): Ciclo de Reposo y Escaneo CAD
+        \node[state] (lsleep) at (6.4, -3.4) {\textbf{Paso a Light Sleep}\\[2pt]\footnotesize ESP32-S3 duerme $\SI{1500}{\milli\second}$\\SX1262 en reposo ($\sim \SI{1}{\micro\ampere}$)};
+
+        \node[state] (cad) at (6.4, -6.3) {\textbf{Escaneo CAD}\\[2pt]\footnotesize Estabiliza TCXO ($\SI{10}{\milli\second}$)\\Escaneo \texttt{CAD\_ONLY} ($\SI{1.5}{\milli\second}$)};
+
+        \node[decision] (d_cad) at (6.4, -9.2) {¿Portadora detectada?\\(\texttt{CAD\_DETECTED})};
+
+        % Flecha activo -> d_idle (con separación vertical despejada)
+        \draw[arrow] (activo) -- (d_idle);
+
+        % Transición a reposo
+        \draw[arrow] (d_idle) -- node[lbl, above] {Sí} (lsleep);
+
+        % Retornos unificados por la izquierda (canal de retorno a Estado Activo)
+        \coordinate (bus_rx) at (-3.4, -9.2);
+        \coordinate (bus_idle) at (-3.4, -3.4);
+        \coordinate (bus_turn) at (-3.4, 0);
+
+        \draw[thick, draw=blue!85!black] (rx.west) -- (bus_rx);
+        \draw[arrow] (bus_rx) -- node[lbl, midway, fill=white] {Paquete procesado} (bus_idle);
+        \draw[arrow] (d_idle.west) -- node[lbl, midway, above] {No} (bus_idle);
+        \draw[arrow] (bus_idle) -- (bus_turn) -- (activo.west);
+
+        % Bucle columna derecha (ciclo periódico CAD)
+        \draw[arrow] (lsleep) -- node[lbl, right] {Alarma de $\SI{1500}{\milli\second}$} (cad);
+        \draw[arrow] (cad) -- (d_cad);
+        \draw[arrow] (d_cad.east) -- ++(1.4,0) |- node[lbl, pos=0.25, right] {No (canal libre)} (lsleep.east);
+
+        % Transición por detección de portadora y retorno a activo
+        \draw[arrow] (d_cad) -- node[lbl, above] {Sí} (rx);
+    \end{tikzpicture}
+    \caption{Diagrama de estados de la máquina de bajo consumo y detección periódica de actividad en canal (CAD).}
+    \label{fig:estados_sleep_cad}
+\end{figure}
+
+\paragraph{Supervisión Visual Local en Pantalla TFT}
+Para verificar el comportamiento del nodo durante las pruebas en campo sin tener que conectarle una computadora portátil por cable, la pantalla a color ST7735 ($160 \times 80$ píxeles) integrada en la tarjeta Heltec Wireless Tracker proporciona una interfaz visual organizada en cuatro zonas (Figura \ref{fig:pantallas_tft_estados}):
+\begin{itemize}
+    \item \textbf{Encabezado superior:} Muestra el identificador único del dispositivo en la red (por ejemplo, \texttt{MONICA NODO 1}) sobre una franja azul.
+    \item \textbf{Fila de indicadores satelitales y de batería:} Informa si el GPS tiene posición fijada (\texttt{FIX} en verde o \texttt{NO} en amarillo con el número de satélites visibles) y el porcentaje de batería mediante un icono dinámico que cambia de color (verde para $>50\%$, amarillo entre $20\%$ y $50\%$, y rojo para $<20\%$).
+    \item \textbf{Tarjeta de estado operativo:} Indica de manera directa qué está haciendo el nodo en cada momento: si se encuentra esperando órdenes (\texttt{ESCUCHANDO}), si pasó a ahorro de energía (\texttt{DURMIENDO}), si está transmitiendo lecturas (\texttt{ENVIANDO TELEM}) o si está fungiendo como repetidor para extender la señal de un nodo contiguo (\texttt{REPETIDOR LORA}, como se aprecia en la Figura \ref{fig:pantallas_tft_estados}(c)).
+    \item \textbf{Pie de información técnica:} Muestra datos de diagnóstico adicionales, tales como el tiempo de separación entre paquetes (\textit{pacing}) para evitar colisiones o el nivel de potencia recibida (RSSI).
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \subfigure[Modo activo / en espera (\texttt{ESCUCHANDO})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/1_escuchando.png}}
+    \hfill
+    \subfigure[Modo bajo consumo (\texttt{DURMIENDO})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/10_durmiendo.png}}
+    \hfill
+    \subfigure[Modo repetidor de red (\texttt{REPETIDOR})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/9_repetidor_relay.png}}
+    \caption{Estados operativos del nodo sensor desplegados en la interfaz visual de la pantalla TFT ST7735 integrada.}
+    \label{fig:pantallas_tft_estados}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% SECCION: IMPLEMENTACION DEL NODO CONCENTRADOR (GATEWAY) %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Implementación del Nodo Concentrador (Gateway)}
+\label{sec:implementacion_nodo_concentrador}
+
+El nodo concentrador actúa como el punto de enlace neurálgico entre la red inalámbrica de sensores desplegada en el río y los sistemas centrales de procesamiento en tierra o en la nube. A diferencia de los nodos sensores de campo, este dispositivo se ubica en un sitio con suministro eléctrico continuo y cobertura de red local.
+
+\subsection{Plataforma de Hardware y Solución de Coexistencia de Buses SPI}
+Al igual que en los nodos sensores, el concentrador se construyó utilizando una placa \textbf{Heltec Wireless Tracker v1.1}. El uso de la misma plataforma facilitó la reutilización de código de radiofrecuencia y redujo la heterogeneidad del hardware.
+
+No obstante, la integración simultánea de la radio LoRa, la pantalla gráfica TFT y un módulo lector de tarjetas microSD presentó un conflicto físico de buses. Durante las primeras pruebas de integración, compartir el bus primario SPI (FSPI) entre el transceptor SX1262 y la tarjeta SD ocasionaba bloqueos y colisiones en las líneas de datos, además de provocar bucles infinitos de reinicio (\textit{bootloop}) debido a la inicialización prematura de puertos en el arranque del ESP32-S3.
+
+Para solucionar este inconveniente, se implementó en el firmware una arquitectura de buses desacoplados:
+\begin{itemize}
+    \item El transceptor LoRa SX1262 se mantuvo sobre el bus nativo FSPI (pines 8 a 14 de la placa Heltec).
+    \item La interfaz de la tarjeta microSD se reasignó al bus secundario \textbf{HSPI}, utilizando líneas exclusivas para datos y reloj (GPIO4 para MISO, GPIO5 para MOSI, GPIO6 para SCK y GPIO7 para Chip Select).
+    \item El objeto de control del bus (\texttt{SPIClass* spiSD}) se instanció como un puntero dinámico global, retrasando su inicialización hasta después de que el gestor de arranque del microcontrolador y la pantalla TFT hayan culminado su secuencia de inicio.
+\end{itemize}
+
+\subsection{Diseño y Fabricación de la Tarjeta Shield del Concentrador (PCB Concentrador)}
+\label{subsec:pcb_concentrador_shield}
+
+Para materializar la solución de coexistencia de buses y evitar cableado volante en la estación base, se diseñó una placa de circuito impreso tipo \textit{shield} en Altium Designer (dimensiones de $29.00 \times 66.00\,\text{mm}$, sustrato FR-4 de 2 capas fabricado en JLCPCB, Figura \ref{fig:pcb_conc_draftsman}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Concentrador_Draftsman.pdf}
+    \caption{Plano de fabricación y ensamble de la tarjeta del nodo concentrador (\textit{Draftsman}), mostrando el acoplamiento superior del microcontrolador Heltec y el adaptador MicroSD inferior.}
+    \label{fig:pcb_conc_draftsman}
+\end{figure}
+
+Esta tarjeta se enchufa directamente bajo la placa Heltec Wireless Tracker v1.1 mediante tiras de pines (cuyo circuito esquemático completo se detalla en la Figura \ref{fig:sch_conc_board}), conformando un módulo compacto que opera en una estación base fija con suministro continuo de energía (\SI{5}{\volt} vía USB-C o adaptador de pared):
+\begin{itemize}
+    \item \textbf{Alojamiento inferior del lector microSD:} En la cara inferior se monta el zócalo para tarjetas de memoria microSD (U1, visible en la sección derecha de la Figura \ref{fig:sch_conc_board}).
+    \item \textbf{Enrutamiento exclusivo al bus HSPI:} Las tiras de pines hembra de acoplamiento (MCU1, distribuidas a la izquierda de la Figura \ref{fig:sch_conc_board}) interconectan directamente el adaptador con los pines del bus secundario HSPI del microcontrolador ESP32-S3 (GPIO4 para MISO, GPIO5 para MOSI, GPIO6 para SCK y GPIO7 para Chip Select), garantizando que las ráfagas de lectura y escritura de imágenes en la tarjeta de memoria queden eléctricamente aisladas del bus primario FSPI asignado al transceptor LoRa SX1262.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/Concentrador_pcb.pdf}
+    \caption{Diagrama esquemático de la tarjeta shield del concentrador, detallando el desacoplo del bus HSPI hacia la interfaz MicroSD.}
+    \label{fig:sch_conc_board}
+\end{figure}
+
+\subsection{Doble Función: Orquestación LoRa y Pasarela de Red (Wi-Fi y MQTT)}
+El concentrador ejecuta dos tareas concurrentes en el microcontrolador ESP32-S3:
+\begin{enumerate}
+    \item \textbf{Orquestación LoRa:} Mantiene el transceptor SX1262 en escucha activa para recibir paquetes de telemetría y fragmentos de fotografía, administrando el protocolo de retransmisión selectiva descrito en la Sección \ref{sec:protocolos_comunicacion_errores}.
+    \item \textbf{Pasarela de Red IP y Broker MQTT:} Conectado a la red local mediante su interfaz Wi-Fi de \SI{2.4}{\giga\hertz}, el concentrador interactúa con un intermediario de mensajes (\textbf{Eclipse Mosquitto MQTT}) utilizando la biblioteca \texttt{PubSubClient}. A través del canal temático \texttt{monica/commands}, el concentrador recibe instrucciones remotas generadas por los operadores desde la plataforma web (como solicitudes de lectura inmediata o cambios en la configuración fotográfica) y las traduce a paquetes de radio para su propagación hacia el nodo correspondiente.
+\end{enumerate}
+
+\subsection{Transmisión de Imágenes con Cero Sobrecarga de Memoria (Zero-Memory Overhead)}
+Uno de los principales desafíos en el concentrador consistió en transferir las imágenes recibidas por LoRa hacia el servidor web mediante peticiones HTTP/REST sin agotar la memoria dinámica (\textit{heap}) del ESP32-S3. Una fotografía JPEG puede alcanzar tamaños de \SI{20}{\kilo\byte} a \SI{80}{\kilo\byte}; si se intentara cargar el archivo completo en la memoria RAM y posteriormente codificarlo a texto Base64 para adjuntarlo a un documento JSON, se requeriría una reserva contigua de memoria superior a los \SI{120}{\kilo\byte}, lo cual provocaría el colapso del sistema por desbordamiento de memoria.
+
+Para resolver este problema con máxima eficiencia, se diseñó e implementó la clase personalizada \textbf{\texttt{ImagePayloadStream}}, la cual hereda de la clase base \texttt{Stream} de Arduino. Este componente implementa un mecanismo de codificación al vuelo:
+\begin{itemize}
+    \item En lugar de cargar la imagen completa en memoria, lee bloques pequeños de \SI{512}{\byte} directamente desde la tarjeta microSD a un búfer intermedio reducido.
+    \item A medida que el cliente web (\texttt{HTTPClient}) va solicitando datos para transmitirlos por la conexión TCP de red, la clase toma los bytes de 3 en 3 y los convierte de forma dinámica a 4 caracteres Base64, inyectando de manera transparente la cabecera JSON inicial y el cierre correspondiente.
+    \item El tamaño total de la carga (\texttt{Content-Length}) se calcula de forma matemática antes de iniciar el envío, permitiendo que el servidor HTTP reciba la imagen completa codificada en Base64 sin que el concentrador haya consumido más de \SI{1}{\kilo\byte} de memoria RAM durante todo el proceso.
+\end{itemize}
+
+En el Código \ref{lst:stream_b64} se muestra la lógica central del método \texttt{read()} implementado en el concentrador, donde se observa cómo se codifica progresivamente cada terna de bytes a Base64 sin sobrecarga en la memoria dinámica (\textit{heap}).
+
+\begin{lstlisting}[language=C, caption={Método \texttt{read()} de la clase \texttt{ImagePayloadStream} para codificación al vuelo en Base64.}, label={lst:stream_b64}]
+int ImagePayloadStream::read() {
+    if (_position >= _totalSize) return -1;
+    // 1. Inyeccion inicial de la cabecera JSON
+    if (_position < _prefix.length()) return _prefix[_position++];
+    // 2. Conversion incremental de 3 bytes binarios a 4 Base64
+    if (_position < _prefix.length() + _base64Size) {
+        if (_b64Pos >= 4) {
+            _bufLen = 0;
+            while (_bufLen < 3) {
+                int c = readSDByte(); // Lectura por bloques de 512 B en SD
+                if (c < 0) break;
+                _buf[_bufLen++] = (uint8_t)c;
+            }
+            encodeBlock(); // Genera los 4 caracteres en _b64
+        }
+        _position++;
+        return _b64[_b64Pos++];
+    }
+    // 3. Inyeccion final del cierre del JSON
+    return _suffix[_position++ - (_prefix.length() + _base64Size)];
+}
+\end{lstlisting}
+
+En la Figura \ref{fig:flujo_zero_memory} se presenta el diagrama de bloques funcional que describe el procesamiento por bloques y la transmisión hacia el servidor central.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.85, every node/.style={transform shape},
+            block/.style={rectangle, draw=black!75, fill=blue!10, text width=2.4cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            block_stream/.style={rectangle, draw=orange!80!black, fill=orange!15, text width=2.7cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            block_net/.style={rectangle, draw=green!60!black, fill=green!15, text width=2.4cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            line/.style={-latex, thick, draw=black!80},
+            lbl/.style={font=\scriptsize, align=center, fill=white, inner sep=2pt, rounded corners=1pt}
+        ]
+        % Marco contenedor de memoria ESP32-S3 (engloba procesamiento interno)
+        \draw[dashed, draw=blue!70!black, fill=blue!3, rounded corners=4pt] (4.8, -3.7) rectangle (13.8, 2.0);
+        \node[font=\scriptsize\bfseries, color=blue!80!black, fill=white, draw=blue!40, rounded corners=2pt, inner sep=2pt] at (8.0, 2.0) {Firmware ESP32-S3 (Heap $<$ 1 kB)};
+
+        % Fila superior (Hardware interno y Stream)
+        \node[block, draw=gray!70, fill=gray!12] (sd) at (1.2, 0.8) {Tarjeta microSD\\(Memoria SPI)};
+        \node[block] (buf) at (6.8, 0.8) {Búfer Intermedio\\(512 bytes RAM)};
+        \node[block_stream] (b64) at (12.2, 0.8) {Clase Stream\\(Codifica Base64\\e inyecta JSON)};
+
+        % Fila inferior (Red y Servidor)
+        \node[block, fill=purple!15, draw=purple!80] (srv) at (1.2, -2.6) {Servidor MONICA\\(Next.js / MinIO)};
+        \node[block_net] (wifi) at (6.8, -2.6) {Interfaz Wi-Fi\\(Radio \SI{2.4}{\giga\hertz})};
+        \node[block_net] (http) at (12.2, -2.6) {Cliente HTTP\\(\texttt{HTTPClient})};
+
+        % Conexiones con etiquetas claras y amplio margen
+        \draw[line] (sd) -- node[lbl, pos=0.35, above=2pt] {Lectura SPI\\(512 B)} (buf);
+        \draw[line] (buf) -- node[lbl, above=2pt] {Flujo binario\\3 bytes} (b64);
+        \draw[line] (b64.south) -- node[lbl, right=4pt] {Stream al vuelo\\(Base64)} (http.north);
+        \draw[line] (http) -- node[lbl, above=2pt] {Pila de red\\TCP/IP} (wifi);
+        \draw[line] (wifi) -- node[lbl, pos=0.65, above=2pt] {HTTP POST\\(Wi-Fi)} (srv);
+    \end{tikzpicture}
+    \caption{Diagrama de bloques del flujo de transmisión de imágenes con cero sobrecarga de memoria (\textit{Zero-Memory Overhead}).}
+    \label{fig:flujo_zero_memory}
+\end{figure}
+
+\subsection{Interfaz de Supervisión Local en Pantalla TFT}
+Para facilitar el diagnóstico en campo sin necesidad de transportar una computadora portátil, el firmware del concentrador aprovecha la pantalla TFT integrada de la Heltec. La interfaz gráfica divide el espacio visual en paneles informativos de fácil lectura que exhiben en tiempo real:
+\begin{itemize}
+    \item El estado de la conectividad Wi-Fi y la conexión con el broker MQTT.
+    \item La cantidad de satélites GNSS enganchados y la sincronización horaria.
+    \item Los indicadores de calidad de radio del último paquete recibido: nivel de señal RSSI (en \SI{}{\decibel}m) y relación señal a ruido SNR (en \SI{}{\decibel}).
+    \item El progreso visual de recepción y reensamblaje de imágenes fragmentadas, mostrando el porcentaje de bloques acumulados.
+\end{itemize}
+
+\subsection{Justificación del Despliegue de Infraestructura Local frente a Servicios en la Nube}
+En las fases iniciales de análisis (Capítulo 4) se había contemplado el uso de la plataforma comercial \textbf{AWS IoT Core} para la gestión de dispositivos y recepción de datos del concentrador. No obstante, durante la implementación práctica de la plataforma \textbf{MONICA} se optó por sustituir este servicio por una arquitectura basada en contenedores \textbf{Docker}, desplegando localmente un broker \textbf{Mosquitto MQTT}, una base de datos \textbf{PostgreSQL} y un repositorio de almacenamiento de objetos compatible con S3 (\textbf{MinIO}).
+
+Esta decisión técnica se fundamenta en las siguientes razones prácticas:
+\begin{itemize}
+    \item \textbf{Autonomía y Operación en Sitios Remotos:} En zonas rurales o fluviales con acceso intermitente a Internet, una dependencia estricta de servicios en la nube como AWS provocaría la pérdida de datos o la detención del monitoreo ante caídas de enlace. La infraestructura local permite que el concentrador almacene y sirva la información dentro de la misma red de área local del campamento o estación de monitoreo.
+    \item \textbf{Reducción Drástica de Costos Operativos:} El envío continuo de telemetría y fotografías a través de servicios gestionados en la nube genera costos recurrentes por consumo de ancho de banda, almacenamiento y peticiones por segundo, lo cual resulta desfavorable para proyectos de monitoreo ecológico con presupuestos acotados.
+    \item \textbf{Privacidad y Soberanía de Datos:} Desplegar los servicios de persistencia y análisis bajo contenedores propios garantiza que toda la información ambiental y las imágenes capturadas permanezcan bajo el control exclusivo de la institución, sin intermediarios comerciales ni riesgos de cambios en políticas de precios o conectividad.
+\end{itemize}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % SECCION: ENTRENAMIENTO DEL MODELO DE VISION ARTIFICIAL %
@@ -6,26 +857,29 @@
 \section{Entrenamiento del Modelo de Visión Artificial}
 \label{sec:entrenamiento_del_modelo_de_vision_artificial}
 
-La implementación del sistema de visión artificial para la detección de residuos sólidos en cuerpos de agua requirió el entrenamiento iterativo de modelos convolucionales de alto rendimiento. Para acelerar el proceso y manejar grandes volúmenes de datos (\textit{datasets} de entrenamiento y validación), el flujo de trabajo de \textit{Machine Learning} se ejecutó en la nube utilizando la infraestructura de cómputo \textbf{Modal}. Esta plataforma permitió el aprovisionamiento bajo demanda de potentes aceleradores gráficos, específicamente \textbf{GPUs NVIDIA L40S}, logrando tiempos de convergencia sustancialmente menores en comparación con un entorno local tradicional.
+La implementación del sistema de visión artificial para la supervisión de cuerpos de agua requirió el entrenamiento y despliegue de modelos convolucionales de alto rendimiento. En este proyecto, la tarea se formuló estrictamente como un problema de \textbf{segmentación de instancias} (\textit{Instance Segmentation}), en contraposición a la detección clásica mediante cuadros delimitadores (\textit{bounding boxes}).
 
-Durante esta fase, se implementó un mecanismo de parada temprana (\textit{Early Stopping}) con una paciencia de 50 épocas para evitar el sobreajuste (\textit{overfitting}). Bajo esta configuración, los entrenamientos convergieron de manera óptima deteniéndose automáticamente en el momento exacto en el cual la pérdida de validación dejó de disminuir. Esta estrategia garantiza que los modelos resultantes conserven su máxima capacidad de generalización ante nuevas muestras visuales del entorno fluvial, deteniendo además el consumo de cómputo innecesario.
+Esta decisión de diseño es crítica: los residuos sólidos arrastrados por la corriente (botellas comprimidas, bolsas plásticas dispersas, envases y ramas) poseen morfologías altamente irregulares. Un cuadro delimitador tradicional abarca una región rectangular que incluye una gran proporción de agua limpia circundante, lo que sobreestimaría drásticamente el área afectada. Por el contrario, la segmentación de instancias genera máscaras binarias a nivel de píxel que delimitan el contorno exacto del contaminante, permitiendo cuantificar con precisión matemática la superficie hídrica obstruida.
 
-Con el objetivo de determinar la arquitectura más apta para el proyecto, se llevó a cabo una evaluación comparativa (\textit{benchmark}) utilizando tres variantes de la popular familia YOLO: los modelos consolidados YOLOv8 y YOLOv11, así como el modelo de vanguardia \textbf{YOLO26}.
+Para acelerar el entrenamiento y gestionar los volúmenes de datos sin restricciones de hardware local, el flujo de trabajo de \textit{Machine Learning} se ejecutó en la nube utilizando la infraestructura de cómputo \textbf{Modal}. Esta plataforma permitió el aprovisionamiento bajo demanda de aceleradores gráficos \textbf{NVIDIA L40S}, logrando una reducción sustancial en los tiempos de convergencia.
 
-Desarrollado por Ultralytics como la última evolución diseñada específicamente para dispositivos de borde (\textit{Edge}) y bajo consumo, YOLO26 introduce una arquitectura nativa de extremo a extremo que elimina el paso de post-procesamiento de supresión no máxima (NMS) y el módulo DFL. Además, incorpora el innovador optimizador MuSGD (un híbrido de SGD y Muon), el cual mejora la estabilidad y velocidad de convergencia del entrenamiento. En conjunto, estas optimizaciones logran una implementación significativamente más ligera y una inferencia en CPU hasta un 43\% más rápida, características idóneas para operar en sistemas con recursos limitados como el nodo concentrador del presente sistema.
+Durante esta fase, se implementó un mecanismo de parada temprana (\textit{Early Stopping}) con una paciencia de 50 épocas para prevenir el sobreajuste (\textit{overfitting}). Bajo esta política, el entrenamiento se detuvo de manera automática cuando la pérdida de validación dejó de descender, garantizando la máxima capacidad de generalización del modelo frente a nuevas condiciones lumínicas y dinámicas del entorno fluvial.
 
-\newpage
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% SUBSECCION: MUESTREO DEL CONJUNTO DE DATOS %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\subsection{Muestreo del Conjunto de Datos}
+\subsection{Muestreo, Preparación del Conjunto de Datos y Técnica SAHI}
 \label{subsec:muestreo_del_conjunto_de_datos}
 
-Previo al análisis de las métricas de desempeño, es fundamental visualizar la naturaleza y calidad de los datos utilizados para el entrenamiento. En el proceso de preparación del conjunto de datos, se implementó una técnica de segmentación por mosaicos o \textit{slicing} mediante la biblioteca SAHI (\textit{Slicing Aided Hyper Inference}). Esta técnica fue necesaria debido a la alta resolución de las imágenes originales y al tamaño relativamente reducido de los residuos en el campo de visión. 
+Para los objetivos operativos de la red de monitoreo, el conjunto de datos se configuró bajo una \textbf{clase única consolidada (\texttt{waste} / residuo flotante)}. Desde la perspectiva de gestión ambiental y alerta temprana, el requerimiento principal radica en determinar la presencia y el porcentaje de superficie obstruida por desechos sólidos en el cauce, independientemente de la subcategoría específica del polímero o material.
 
-Este procedimiento permite automatizar la división de las imágenes originales en mosaicos de $1024 \times 1024$ píxeles con un solapamiento (\textit{overlap}) del 25\%. Esta estrategia permite que el modelo procese detalles finos sin perder el contexto espacial en los bordes, mejorando la detección de objetos pequeños. 
+El conjunto de datos se dividió en una partición estándar de 70\% para entrenamiento, 20\% para validación y 10\% para pruebas independientes. Durante el proceso de entrenamiento, se aplicaron técnicas de aumento de datos (\textit{data augmentation}) para incrementar la robustez del modelo ante las condiciones cambiantes del río:
+\begin{itemize}
+    \item Aumento por mosaico (\textit{Mosaic augmentation}) para exponer al modelo a múltiples contextos en una sola imagen.
+    \item Giros horizontales y variaciones controladas de escala.
+    \item Perturbaciones en el espacio cromático HSV (tono, saturación y brillo), simulando variaciones de luz solar directa, nubosidad y reflejos sobre la superficie acuática.
+\end{itemize}
 
-En la Figura \ref{fig:muestras_dataset} se presenta un mosaico de validación general, mientras que la Figura \ref{fig:muestras_fucsia} exhibe muestras individuales con las máscaras de segmentación en color fucsia.
+Asimismo, en el preprocesamiento se adoptó la técnica de división por mosaicos mediante la biblioteca \textbf{SAHI} (\textit{Slicing Aided Hyper Inference}). Debido a que la cámara captura fotografías en alta resolución pero los objetos flotantes representan áreas diminutas en el campo de visión panorámico, un reescalado tradicional a las dimensiones de entrada de la red degradaría los detalles finos. La técnica SAHI automatiza la partición de las imágenes originales en teselas de $1024 \times 1024$ píxeles con un solapamiento (\textit{overlap}) del 25\%, preservando la resolución espacial en las zonas limítrofes.
+
+En la Figura \ref{fig:muestras_dataset} se ilustra un mosaico de validación generado durante el entrenamiento, mientras que la Figura \ref{fig:muestras_fucsia} exhibe ejemplos de recortes con las máscaras poligonales de segmentación superpuestas.
 
 \begin{figure}[H]
     \centering
@@ -47,37 +901,140 @@ En la Figura \ref{fig:muestras_dataset} se presenta un mosaico de validación ge
     \label{fig:muestras_fucsia}
 \end{figure}
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% SUBSECCION: ANALISIS DE METRICAS DE DESEMPENO %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\subsection{Análisis de Métricas de Desempeño}
+\subsection{Evaluación Comparativa (Benchmark) de Arquitecturas YOLO}
 \label{subsec:analisis_de_metricas_de_desempeno}
 
-El desempeño de los modelos fue evaluado utilizando métricas estándar en el ámbito de la detección de objetos: Precisión (\textit{Precision}), Sensibilidad (\textit{Recall}), Pérdida de Validación (\textit{Validation Loss}), y la Precisión Promedio Media (mAP) evaluada en un umbral de intersección sobre unión (IoU) del 50\% (mAP50) y en el rango más estricto de 50-95\% (mAP50-95).
+Con el fin de seleccionar la arquitectura con el mejor desempeño predictivo y estabilidad de convergencia, se entrenaron y evaluaron tres variantes de la familia YOLO en su modalidad de segmentación de instancias: los modelos consolidados \textbf{YOLOv8-seg} y \textbf{YOLO11-seg}, junto con el modelo de última generación \textbf{YOLO26-seg}.
 
-La Figura \ref{fig:metricas_yolo_barras} ilustra la comparativa general de estos indicadores para los tres modelos entrenados.
+YOLO26 introduce un diseño optimizado para dispositivos embebidos mediante una arquitectura nativa de extremo a extremo libre de supresión no máxima (\textit{NMS-free}) y el optimizador híbrido MuSGD, logrando inferencias más veloces en CPU. Por su parte, YOLO11 incorpora mejoras en los bloques de extracción de características C3k2 y mecanismos de atención espacial.
+
+El desempeño se evaluó mediante las métricas formales de Precisión (\textit{Precision}), Sensibilidad (\textit{Recall}), Pérdida de Validación (\textit{Validation Loss}) y la Precisión Promedio Media de máscara evaluada al 50\% de IoU (\textit{Mask} mAP50) y en el rango integral del 50\% al 95\% (\textit{Mask} mAP50-95). Los resultados consolidados se presentan en el Cuadro \ref{tab:comparativa_modelos_yolo}.
+
+\begin{table}[H]
+    \centering
+    \caption{Comparativa de métricas de desempeño entre las arquitecturas evaluadas para segmentación de residuos.}
+    \label{tab:comparativa_modelos_yolo}
+    \begin{tabular}{@{}lccccc@{}}
+        \toprule
+        \textbf{Modelo} & \textbf{Precisión} & \textbf{Sensibilidad (\textit{Recall})} & \textbf{Pérdida Validación} & \textbf{mAP50} & \textbf{mAP50-95} \\ \midrule
+        YOLOv8-seg      & \textbf{0.758}     & 0.712                                   & 0.999                       & 0.770          & 0.528             \\
+        YOLO11-seg      & 0.742              & \textbf{0.748}                          & \textbf{0.836}              & \textbf{0.786} & \textbf{0.560}    \\
+        YOLO26-seg      & 0.735              & 0.739                                   & 0.870                       & 0.781          & 0.547             \\ \bottomrule
+    \end{tabular}
+\end{table}
+
+La Figura \ref{fig:metricas_yolo_barras} ilustra la comparativa gráfica de estas métricas, mientras que la Figura \ref{fig:metricas_yolo_map} expone la evolución dinámica de las curvas de aprendizaje y convergencia de pérdida a lo largo de las épocas de entrenamiento.
 
 \begin{figure}[H]
-  \centering
-  \includegraphics[width=1\linewidth]{Documento/Imagenes/Implementación/Test_yolo/bars_clean.pdf}
-  \caption{Comparativa general de métricas de desempeño entre YOLOv8, YOLOv11 y YOLO26.}
-  \label{fig:metricas_yolo_barras}
+    \centering
+    \includegraphics[width=1\linewidth]{Documento/Imagenes/Implementación/Test_yolo/bars_clean.pdf}
+    \caption{Comparativa general de métricas de desempeño entre YOLOv8, YOLOv11 y YOLO26.}
+    \label{fig:metricas_yolo_barras}
 \end{figure}
-
-Del análisis de la gráfica, se observa que el modelo \textbf{YOLOv8} obtuvo la Precisión más alta (\num{0.758}), indicando una tasa menor de falsos positivos en comparación con sus sucesores. Sin embargo, en la métrica de Pérdida de Validación (\textit{Validation Loss}), que refleja la capacidad de generalización del modelo frente a datos no vistos, el \textbf{YOLOv11} demostró una clara superioridad al registrar la menor pérdida (\num{0.836}), en contraste con el \num{0.999} de YOLOv8 y el \num{0.870} de YOLO26.
-
-Para complementar esta evaluación estática, la Figura \ref{fig:metricas_yolo_map} expone la evolución dinámica del entrenamiento a lo largo de su progreso. Se grafica la convergencia del mAP50, mAP50-95, la curva Precision-Recall y la disminución de la Pérdida de Validación (\textit{Validation Loss}).
 
 \begin{figure}[H]
-  \centering
-  \includegraphics[width=1\linewidth]{Documento/Imagenes/Implementación/Test_yolo/comparison_main.pdf}
-  \caption{Evolución de las métricas durante el progreso del entrenamiento (mAP50, mAP50-95, Curva PR y Pérdida de Validación) para YOLOv8, YOLOv11 y YOLO26.}
-  \label{fig:metricas_yolo_map}
+    \centering
+    \includegraphics[width=1\linewidth]{Documento/Imagenes/Implementación/Test_yolo/comparison_main.pdf}
+    \caption{Evolución de las métricas durante el progreso del entrenamiento (mAP50, mAP50-95, Curva PR y Pérdida de Validación) para YOLOv8, YOLOv11 y YOLO26.}
+    \label{fig:metricas_yolo_map}
 \end{figure}
 
-De acuerdo con estas curvas de aprendizaje, \textbf{YOLOv11} no solo alcanzó el pico de rendimiento absoluto con un mAP50 de \textbf{\num{0.786}} y un mAP50-95 de \num{0.560}, sino que demostró la convergencia más estable y la menor pérdida de validación final. Le sigue muy de cerca el modelo \textbf{YOLO26}, con un mAP50 de \num{0.781}, el cual a pesar de su diseño \textit{NMS-free} para ejecución rápida en el borde, registró un rendimiento ligeramente inferior en la zona estricta de intersección (mAP50-95 de \num{0.547}). El YOLOv8 clásico cerró con \num{0.770} en mAP50.
+Del análisis conjunto de los datos se desprende que, si bien YOLOv8 obtuvo una precisión ligeramente mayor (\num{0.758}), \textbf{YOLO11-seg} demostró una capacidad de generalización significativamente superior, alcanzando la menor pérdida de validación final (\textbf{\num{0.836}}) y el mAP50 más alto (\textbf{\num{0.786}}). Asimismo, en el rango estricto mAP50-95, YOLO11 superó a sus contrapartes con \textbf{\num{0.560}}, lo que evidencia una delimitación más fiel de las siluetas de los contaminantes. Por estas razones técnicas, el modelo entrenado de \textbf{YOLO11-seg} fue seleccionado como el artefacto definitivo (\texttt{best.pt}) para su integración en el sistema productivo.
 
-Con base en esta implementación impulsada por la plataforma Modal, se determina que la arquitectura YOLOv11 proporciona el equilibrio óptimo entre capacidad predictiva, estabilidad de convergencia y generalización para la identificación de contaminantes superficiales en el agua.
+\subsection{Microservicio de Inferencia y Algoritmo de Cuantificación de Cobertura}
+\label{subsec:microservicio_inferencia_calculo_cobertura}
+
+Para poner en producción el modelo seleccionado sin sobrecargar el servidor web ni acoplar estrechamente las dependencias de \textit{Computer Vision}, se construyó un microservicio independiente denominado \textbf{\texttt{ai\_service}}. Este servicio se ejecuta dentro de un contenedor Docker en el host central y está implementado en Python empleando el framework de alto rendimiento \textbf{FastAPI}.
+
+El servicio expone el endpoint \texttt{POST /process}, el cual recibe la imagen binaria enviada por el nodo concentrador junto con el identificador del nodo sensor emisor (\texttt{node\_id}). Al recibir la solicitud, el servicio carga en memoria el modelo optimizado \texttt{best.pt} y ejecuta la inferencia configurando máscaras de retina de alta fidelidad (\texttt{retina\_masks=True}) con un umbral de confianza operativa $\text{conf} = 0.25$.
+
+\subsubsection{Cálculo del Porcentaje de Cobertura Superficial}
+En lugar de únicamente dibujar rectángulos o cajas delimitadoras que englobarían agua limpia por error, el sistema obtiene la silueta exacta de los residuos flotantes y calcula qué porcentaje del área visible del río se encuentra contaminado. Para lograrlo de forma clara y sin sobrecostos de procesamiento, el algoritmo desarrollado en el microservicio (\texttt{main.py}) ejecuta tres pasos consecutivos apoyándose en las librerías OpenCV y NumPy:
+
+\begin{enumerate}
+    \item \textbf{Generación de siluetas individuales (máscaras binarias):} Cada vez que la red detecta un desecho en la imagen, genera una máscara binaria del mismo tamaño que la fotografía original. En esta máscara, los píxeles que pertenecen a la basura se marcan con valor activo (blanco) y el resto de la imagen permanece en cero (fondo negro).
+
+    \item \textbf{Fusión de siluetas sin duplicar basura encimada (\textit{bitwise OR}):} En un entorno fluvial es común que botellas, bolsas o ramas floten amontonadas o encimadas. Si se sumaran las áreas de cada residuo por separado, los píxeles donde los objetos se solapan se contarían dos veces, inflando el porcentaje real. Para evitar este error, el algoritmo inicializa un lienzo completamente negro (un arreglo de ceros con la resolución de la imagen) y le va combinando una a una las siluetas detectadas mediante la operación lógica de unión \textbf{\textit{bitwise OR}} (\texttt{cv2.bitwise\_or}). De este modo, cualquier píxel cubierto por uno o varios residuos se cuenta exactamente una sola vez.
+
+    \item \textbf{Conteo de píxeles activos y estimación del porcentaje:} Mediante la función optimizada \texttt{np.count\_nonzero}, se contabiliza la cantidad total de píxeles blancos en el lienzo combinado. Con este conteo y la resolución total de la fotografía, se obtiene el porcentaje de cobertura mediante una relación directa:
+\end{enumerate}
+
+\begin{equation}
+    \text{Porcentaje de Cobertura (\%)} = \left( \frac{\text{Píxeles con Basura}}{\text{Píxeles Totales de la Imagen}} \right) \times 100
+    \label{eq:porcentaje_cobertura}
+\end{equation}
+
+En el Código \ref{lst:bitwise_or} se expone el fragmento desarrollado en el microservicio FastAPI (\texttt{main.py}) donde se implementa la combinación matricial de máscaras y el cómputo final de superficie hídrica obstruida.
+
+\begin{lstlisting}[language=Python, caption={Fusión de máscaras mediante \textit{bitwise OR} y cálculo de cobertura en Python.}, label={lst:bitwise_or}]
+# Lienzo binario acumulador con las dimensiones de la imagen
+combined_mask = np.zeros(img.shape[:2], dtype=np.uint8)
+
+# Fusion logica bitwise-OR de todas las mascaras detectadas
+for mask in result.masks.data:
+    m = mask.cpu().numpy().astype(np.uint8)
+    if m.shape != combined_mask.shape:
+        m = cv2.resize(m, (combined_mask.shape[1], combined_mask.shape[0]))
+    combined_mask = cv2.bitwise_or(combined_mask, m)
+
+# Cuantificacion de superficie sin duplicar solapamientos
+total_pixels = combined_mask.size
+waste_pixels = np.count_nonzero(combined_mask)
+coverage_percent = round((waste_pixels / total_pixels) * 100, 2)
+\end{lstlisting}
+
+\subsubsection{Criterio de Severidad y Persistencia Dual en MinIO S3}
+El valor de cobertura obtenido se evalúa bajo un criterio de severidad operativa parametrizado en la plataforma:
+\begin{itemize}
+    \item \textbf{Condición Normal o Moderada ($\le 40\%$):} Indica presencia dispersa de desechos dentro de los umbrales manejables por la dinámica del río.
+    \item \textbf{Condición Crítica ($> 40\%$):} Corresponde a acumulaciones masivas o taponamientos severos en el cauce. Este umbral dispara un indicador visual de alta prioridad en el módulo de galería del sistema web (\texttt{GallerySection.tsx}) y resalta el registro en la base de datos relacional.
+\end{itemize}
+
+Concluida la cuantificación, el microservicio realiza una persistencia dual hacia el servidor de objetos compatibles con S3 (\textbf{MinIO}):
+\begin{enumerate}
+    \item Guarda la fotografía cruda original (\texttt{<fecha>/<nodo>\_<uuid>\_orig.jpg}) para preservar la evidencia forense inalterada.
+    \item Genera y almacena una imagen procesada (\texttt{<fecha>/<nodo>\_<uuid>\_mask.jpg}) que superpone visualmente las máscaras fucsia translúcidas sobre los residuos detectados.
+\end{enumerate}
+
+Por último, el servicio retorna un objeto JSON al servidor web que incluye las claves de acceso en MinIO, el porcentaje de cobertura calculado (\texttt{coverage\_percent}) y la confianza promedio de detección (\texttt{confidence}), alimentando en tiempo real las tablas de PostgreSQL y los paneles de supervisión.
+
+En la Figura \ref{fig:flujo_inferencia_ia} se presenta el diagrama de bloques del flujo completo de inferencia, procesamiento matricial y persistencia.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+            scale=0.85, every node/.style={transform shape},
+            block/.style={rectangle, draw=blue!80!black, fill=blue!10, text width=2.8cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            block_ai/.style={rectangle, draw=orange!80!black, fill=orange!15, text width=3.0cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            block_calc/.style={rectangle, draw=green!60!black, fill=green!15, text width=3.0cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            block_db/.style={rectangle, draw=purple!80!black, fill=purple!15, text width=2.8cm, text centered, minimum height=1.1cm, font=\small\bfseries, rounded corners=3pt},
+            line/.style={-latex, thick, draw=black!80},
+            lbl/.style={font=\scriptsize, align=center, fill=white, inner sep=2pt, rounded corners=1pt}
+        ]
+        % Fila superior: Inferencia y extracción de máscaras
+        \node[block] (in) at (1.2, 2.0) {Imagen JPEG\\(Recepción HTTP)};
+        \node[block_ai] (yolo) at (6.8, 2.0) {YOLO11-seg\\(Inferencia $conf \ge 0.25$)};
+        \node[block_ai] (masks) at (12.4, 2.0) {Máscaras Binarias\\(Siluetas por objeto)};
+
+        % Fila inferior: Fusión matricial, cálculo de cobertura y salida
+        \node[block_calc] (bitwise) at (12.4, -1.8) {Fusión Bitwise-OR\\({\footnotesize \texttt{cv2.bitwise\_or}})};
+        \node[block_calc] (metric) at (6.8, -1.8) {Cálculo de Área\\(Porcentaje directo)};
+        \node[block_db] (out) at (1.2, -1.8) {Persistencia MinIO\\y PostgreSQL};
+
+        % Conexiones fila superior
+        \draw[line] (in) -- node[lbl, above=2pt] {Decodificación\\NumPy} (yolo);
+        \draw[line] (yolo) -- node[lbl, above=2pt] {Extracción de\\siluetas} (masks);
+
+        % Transición superior a inferior
+        \draw[line] (masks) -- node[lbl, right=4pt] {Unión matricial\\sin solapes} (bitwise);
+
+        % Conexiones fila inferior
+        \draw[line] (bitwise) -- node[lbl, above=2pt] {Conteo de\\píxeles activos} (metric);
+        \draw[line] (metric) -- node[lbl, above=2pt] {Alerta severidad\\($> 40\%$ Crítico)} (out);
+    \end{tikzpicture}
+    \caption{Diagrama de bloques del microservicio de inferencia de IA y cálculo del porcentaje de cobertura superficial de residuos.}
+    \label{fig:flujo_inferencia_ia}
+\end{figure}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % SECCION: DESARROLLO DEL SISTEMA WEB DE MONITOREO %
@@ -93,7 +1050,7 @@ Para centralizar la recepción, visualización y gestión de la telemetría reco
 \subsection{Arquitectura Tecnológica}
 \label{subsec:arquitectura_tecnologica}
 
-El núcleo de la plataforma se construyó utilizando el ecosistema de \textbf{Next.js 14}, aprovechando el paradigma de \textit{App Router}. Esta decisión arquitectónica permitió integrar tanto el \textit{Frontend} (interfaz de usuario) como el \textit{Backend} (API RESTful) en un único repositorio estructurado. El desarrollo se llevó a cabo utilizando \textbf{TypeScript} para garantizar el tipado estático estricto, reduciendo drásticamente los errores en tiempo de ejecución durante la manipulación de datos telemétricos. 
+El núcleo de la plataforma se construyó utilizando el ecosistema de \textbf{Next.js 14}, aprovechando el paradigma de \textit{App Router}. Esta decisión arquitectónica permitió integrar tanto el \textit{Frontend} (interfaz de usuario) como el \textit{Backend} (API RESTful) en un único repositorio estructurado. El desarrollo se llevó a cabo utilizando \textbf{TypeScript} para garantizar el tipado estático estricto, reduciendo drásticamente los errores en tiempo de ejecución durante la manipulación de datos telemétricos.
 
 El diseño visual y la adaptabilidad para múltiples dispositivos (\textit{Responsive Design}) se implementaron a través de \textbf{Tailwind CSS v4}, un \textit{framework} de utilidades que facilitó la creación de una interfaz coherente, minimalista y ligera, sin la sobrecarga operativa de hojas de estilo monolíticas.
 
@@ -128,7 +1085,82 @@ Para transformar la extensa base de datos crudos en información accionable y di
     \item \textbf{Análisis de Métricas Vitales e ICA}: Se implementó un panel dedicado a la salud del cuerpo de agua (Figura \ref{fig:web_estadisticas}) que calcula y muestra el Índice de Calidad del Agua (ICA) ponderado, además de tarjetas informativas con los valores actuales de cada sensor.
     \item \textbf{Análisis Gráfico Evolutivo}: El comportamiento histórico de la calidad del agua se despliega mediante gráficos de series temporales dinámicos construidos con \textbf{Recharts} (Figura \ref{fig:web_graficas}). Esta representación permite identificar tendencias, fluctuaciones inusuales y anomalías en los parámetros fisicoquímicos.
     \item \textbf{Registro de Vigilancia y Evidencia Visual}: Finalmente, el sistema cuenta con una galería de evidencia (Figura \ref{fig:web_galeria}) donde se almacenan y filtran las detecciones realizadas por el modelo de visión artificial, permitiendo la auditoría visual de los eventos de contaminación.
+    \item \textbf{Módulo Informativo Institucional}: Se desarrolló de forma modular una vista estática para presentar al equipo y la visión del proyecto. Esta vista integra contenido multimedia optimizado y diseño adaptativo; actualmente se encuentra en etapa final de revisión técnica para ser habilitada en la versión de producción.
 \end{enumerate}
+
+\subsubsection{Cálculo del Índice de Calidad del Agua (ICA)}
+\label{subsubsec:algoritmo_ica}
+
+Para que los usuarios puedan interpretar de forma rápida las lecturas de los distintos sensores sin tener que analizar cada valor por separado, la aplicación web incluye un módulo de cálculo (\texttt{src/lib/waterQuality.ts}). Este módulo procesa los datos en dos pasos: primero evalúa cada variable de forma individual mediante un código de colores (semáforo) y después calcula un Índice de Calidad del Agua (ICA) general en una escala de 0 a 100.
+
+\paragraph{Paso 1: Evaluación individual por semáforo}
+Cada parámetro medido se compara contra los rangos recomendados para ríos y agua dulce, asignándole un estado: Bueno (verde), Regular (amarillo) o Malo (rojo), como se muestra en el Cuadro \ref{tab:criterios_semaforizacion}.
+
+\begin{table}[H]
+    \centering
+    \footnotesize
+    \caption{Criterios de semaforización individual para parámetros de calidad del agua.}
+    \label{tab:criterios_semaforizacion}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{@{}p{2.7cm}p{1.5cm}p{2.5cm}p{3.8cm}p{3.3cm}@{}}
+        \toprule
+        \textbf{Parámetro}    & \textbf{Unidad}                     & \makecell[l]{\textbf{Bueno}                                                                                                                   \\\textbf{(Verde)}} & \textbf{Regular (Amarillo)} & \textbf{Malo (Rojo)} \\ \midrule
+        Temperatura           & \si{\celsius}                       & $10 \le T \le 30$           & $30 < T \le 35$                                                & $T < 10$ ó $T > 35$                            \\
+        pH                    & Escala pH                           & $6.5 \le \text{pH} \le 8.5$ & $6.0 \le \text{pH} < 6.5$ ó \newline $8.5 < \text{pH} \le 9.0$ & $\text{pH} < 6.0$ ó \newline $\text{pH} > 9.0$ \\
+        Turbidez              & UNT                                 & $\le 5$                     & $5 < \text{Turb} \le 25$                                       & $> 25$                                         \\
+        Oxígeno Disuelto (OD) & \si{\milli\gram\per\liter}          & $\ge 5$                     & $3 \le \text{OD} < 5$                                          & $< 3$                                          \\
+        Conductividad (CE)    & \si{\micro\siemens\per\centi\meter} & $< 750$                     & $750 \le \text{CE} \le 1500$                                   & $> 1500$                                       \\ \bottomrule
+    \end{tabular}
+\end{table}
+
+\paragraph{Paso 2: Normalización en subíndices y promedio ponderado}
+Dado que cada sensor mide en unidades distintas (como grados, UNT o miligramos por litro), el código primero convierte cada lectura a una escala común de 0 a 100 mediante subíndices ($q_i$):
+\begin{itemize}
+    \item \textbf{Subíndice de pH ($q_{\text{pH}}$):} Toma como base el valor neutro de 7. Si el pH es exactamente 7 obtiene 100 puntos, y conforme se aleja (hacia valores ácidos o básicos) la calificación va bajando hasta llegar a 0 si la diferencia es de 2 o más unidades.
+    \item \textbf{Subíndice de Oxígeno Disuelto ($q_{\text{OD}}$):} En este caso, entre más oxígeno tenga el agua es mejor. Si la concentración es de \SI{8}{\milli\gram\per\liter} o más se asignan 100 puntos, y si cae a \SI{2}{\milli\gram\per\liter} o menos se asigna 0.
+    \item \textbf{Subíndices de Turbidez ($q_{\text{Turb}}$) y Conductividad ($q_{\text{CE}}$):} En ambos parámetros, entre menor sea el valor mejor es la calidad. La turbidez obtiene 100 puntos si es menor a \SI{5}{UNT} y baja a 0 si llega a \SI{50}{UNT}. La conductividad baja a 0 si rebasa los \SI{1500}{\micro\siemens\per\centi\meter}.
+\end{itemize}
+
+Una vez calculados los subíndices, se obtiene el valor global del ICA mediante un promedio ponderado, multiplicando cada subíndice por su peso y dividiendo entre la suma total de los pesos:
+\begin{equation}
+    \text{ICA} = \frac{\sum_{i=1}^{n} W_i \cdot q_i}{\sum_{i=1}^{n} W_i} = \frac{W_{\text{pH}} \cdot q_{\text{pH}} + W_{\text{OD}} \cdot q_{\text{OD}} + W_{\text{Turb}} \cdot q_{\text{Turb}} + W_{\text{CE}} \cdot q_{\text{CE}}}{W_{\text{pH}} + W_{\text{OD}} + W_{\text{Turb}} + W_{\text{CE}}}
+    \label{eq:ica_ponderado}
+\end{equation}
+
+Los pesos $W_i$ se definieron tomando como base metodologías de calidad del agua (como el índice NSF-WQI), adaptándolos a los sensores que lleva el nodo en campo. Se asignó una mayor ponderación ($0.17$) al oxígeno disuelto, la turbidez y la conductividad eléctrica, debido a que una baja repentina de oxígeno o un incremento fuerte en sedimentos y sales disueltas representan un daño directo e inmediato para la fauna del río. Al pH se le asignó un peso un poco menor ($0.15$), pues los ecosistemas acuáticos presentan un margen de tolerancia natural ligeramente más amplio antes de un desbalance crítico. En el Cuadro \ref{tab:pesos_ica} se resumen los pesos programados en el archivo \texttt{waterQuality.ts}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Pesos de ponderación asignados a los parámetros en el cálculo del ICA.}
+    \label{tab:pesos_ica}
+    \begin{tabular}{@{}p{4.2cm}ccp{6.8cm}@{}}
+        \toprule
+        \textbf{Parámetro}           & \textbf{Subíndice} & \textbf{Peso ($W_i$)} & \textbf{Criterio de Asignación}                                          \\ \midrule
+        Oxígeno Disuelto (OD)        & $q_{\text{OD}}$    & $0.17$                & Parámetro indispensable para la respiración de peces y fauna acuática.   \\
+        Turbidez                     & $q_{\text{Turb}}$  & $0.17$                & Indica sedimentos y bloqueo de luz solar para plantas del cauce.         \\
+        Conductividad Eléctrica (CE) & $q_{\text{CE}}$    & $0.17$                & Detecta sales disueltas asociadas a escorrentías o descargas residuales. \\
+        Potencial de Hidrógeno (pH)  & $q_{\text{pH}}$    & $0.15$                & Control del balance ácido-base; cuenta con mayor tolerancia natural.     \\ \bottomrule
+    \end{tabular}
+\end{table}
+
+El resultado numérico de la Ecuación \ref{eq:ica_ponderado} se agrupa en 5 rangos de calidad. En el Cuadro \ref{tab:escala_ica} se describe cada nivel junto con el código de color asignado en la pantalla de la aplicación web (Figura \ref{fig:web_estadisticas}).
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Escala de clasificación de calidad del agua mostrada en la plataforma web.}
+    \label{tab:escala_ica}
+    \begin{tabular}{@{}clp{6.4cm}l@{}}
+        \toprule
+        \textbf{Rango ICA} & \textbf{Clasificación} & \textbf{Condición del Agua}                                      & \textbf{Color en Interfaz}   \\ \midrule
+        $90 - 100$         & Excelente              & Sin contaminación aparente; condición óptima para el ecosistema. & Verde (\texttt{\#22c55e})    \\
+        $70 - 89$          & Buena                  & Calidad adecuada con variaciones naturales leves.                & Lima (\texttt{\#84cc16})     \\
+        $50 - 69$          & Regular                & Alerta moderada; presencia detectable de contaminantes.          & Amarillo (\texttt{\#eab308}) \\
+        $25 - 49$          & Mala                   & Contaminación notable; riesgo para la fauna acuática.            & Naranja (\texttt{\#f97316})  \\
+        $0 - 24$           & Muy Mala               & Condición crítica; alta degradación o posible anoxia.            & Rojo (\texttt{\#ef4444})     \\ \bottomrule
+    \end{tabular}
+\end{table}
 
 \begin{figure}[H]
     \centering
@@ -164,3 +1196,18 @@ Para transformar la extensa base de datos crudos en información accionable y di
     \caption{Galería de evidencia visual y registro de vigilancia de residuos sólidos.}
     \label{fig:web_galeria}
 \end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% SUBSECCION: PANEL DE ADMINISTRACION Y CONTROL DE ACCESO %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsection{Panel de Administración y Control de Acceso}
+\label{subsec:panel_de_administracion_y_control_de_acceso}
+
+Para garantizar la correcta gestión operativa de la red de monitoreo, se implementó un Panel de Administración robusto provisto de un sistema de Control de Acceso Basado en Roles (RBAC). El diseño de la interfaz de este panel emplea un sistema de cuadrícula \textit{CSS Grid} en lugar del tradicional modelo \textit{Flexbox}. Esta desviación técnica se adoptó para asegurar la integridad estructural y consistencia visual del menú lateral (\textit{Sidebar}) y de los formularios a través de múltiples resoluciones y tamaños de pantalla, previniendo distorsiones.
+
+En concordancia con el diseño conceptual, la arquitectura implementa una estricta jerarquía de roles (\textit{super}, \textit{admin} y \textit{usuario}). A nivel de interfaz, el sistema adapta dinámicamente el enrutamiento y las opciones disponibles según los privilegios de la sesión activa:
+\begin{itemize}
+    \item \textbf{Configuración de Perfil:} Todos los usuarios autenticados tienen acceso a la gestión autónoma de sus credenciales, incorporando validaciones de seguridad para la modificación de contraseñas desde el panel.
+    \item \textbf{Gestión de Usuarios (Exclusivo Super):} Se habilitó un módulo de administración restringido únicamente al rol \textit{super}, el cual permite la creación, desactivación y eliminación de cuentas de operadores. Como una mejora técnica respecto al diseño original, se implementó el borrado físico (\textit{hard delete}) en lugar del borrado lógico. Esta modificación se justifica por la necesidad imperativa de optimizar el espacio de almacenamiento de la base de datos a largo plazo y acatar el principio de minimización de datos.
+    \item \textbf{Seguridad de Nodos:} Desde el panel de administración de nodos, se integró un mecanismo seguro para la generación de claves de acceso dinámicas (\textit{API Keys}). Estas llaves son requeridas por los nodos sensores para transmitir telemetría válida; por seguridad, el sistema genera y muestra la llave en texto plano una única vez para el administrador, almacenando internamente solo un \textit{hash} criptográfico unidireccional.
+\end{itemize}
