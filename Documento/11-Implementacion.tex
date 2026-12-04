@@ -23,7 +23,7 @@
 
 Mientras que en el Capítulo \ref{ch:diseno} se establecieron las bases conceptuales, los diagramas de bloques, la arquitectura del sistema y los cálculos teóricos de dimensionamiento, en este capítulo se aborda la materialización tangible y práctica de cada subsistema. 
 
-A lo largo de las siguientes secciones se detallan el diseño y fabricación de las placas de circuito impreso (PCB) en Altium Designer y JLCPCB, la integración electromecánica en gabinetes estancos con certificación IP67, la programación del firmware en tiempo real bajo FreeRTOS y RadioLib, las soluciones a conflictos físicos de buses, la adaptación del protocolo de retransmisión selectiva (ARQ), el entrenamiento y optimización de los modelos de visión artificial (YOLO con técnica SAHI) y el desarrollo de la plataforma web de supervisión telemétrica.
+A lo largo de las siguientes secciones se detallan el diseño y fabricación de las placas de circuito impreso (PCB) en Altium Designer y JLCPCB, la integración electromecánica en gabinetes estancos con certificación IP67, la programación del firmware en tiempo real bajo FreeRTOS y RadioLib, el diseño electromagnético de la antena J-Pole para la banda de \SI{915}{\mega\hertz}, las soluciones a conflictos físicos de buses, la adaptación del protocolo de retransmisión selectiva (ARQ), el entrenamiento y optimización de los modelos de visión artificial (YOLO con técnica SAHI) y el desarrollo de la plataforma web de supervisión telemétrica.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % SECCION: IMPLEMENTACION DEL NODO SENSOR %
@@ -284,7 +284,7 @@ Esta tarjeta presenta una distribución funcional de doble cara (cuyo diagrama e
 \section{Protocolos de Comunicación, Topología Multi-Salto y Corrección de Errores}
 \label{sec:protocolos_comunicacion_errores}
 
-Uno de los mayores retos técnicos del proyecto es transmitir información telemétrica e imágenes de residuos a lo largo de un río utilizando radiofrecuencia LoRa, una tecnología diseñada originalmente para paquetes breves de bajo ancho de banda. Tomando como base la estructura conceptual de tramas y la topología lineal modeladas en la Sección \ref{sec:diseno_protocolo}, en esta sección se describe la materialización práctica del protocolo en el firmware: la sintonización fina de la capa física en la biblioteca \textbf{RadioLib}, el algoritmo de temporización (\textit{pacing}) dinámico, el mecanismo de retransmisión selectiva (Selective Repeat ARQ) con mapas de bits en memoria y la máquina de bajo consumo con detección de actividad en canal (CAD).
+Uno de los mayores retos técnicos del proyecto es transmitir información telemétrica e imágenes de residuos a lo largo de un río utilizando radiofrecuencia LoRa, una tecnología diseñada originalmente para paquetes breves de bajo ancho de banda. Tomando como base la estructura conceptual de tramas y la topología lineal modeladas en la Sección \ref{sec:diseno_protocolo}, en esta sección se describe la materialización práctica del protocolo en el firmware y su interfaz radiante: la sintonización fina de la capa física en la biblioteca \textbf{RadioLib}, el diseño y caracterización electromagnética de la antena J-Pole a \SI{915}{\mega\hertz}, el algoritmo de temporización (\textit{pacing}) dinámico, el mecanismo de retransmisión selectiva (Selective Repeat ARQ) con mapas de bits en memoria y la máquina de bajo consumo con detección de actividad en canal (CAD).
 
 \subsection{Configuración de la Capa Física LoRa (SX1262)}
 En la fase de análisis inicial se consideraron parámetros estándar para enlaces de largo alcance (ancho de banda de \SI{125}{\kilo\hertz} y factor de dispersión SF9 o SF10). Sin embargo, al incorporar el envío de imágenes fragmentadas, estos parámetros provocaban tiempos en el aire (\textit{Time-on-Air}) excesivos, superando varios minutos por fotografía y elevando drásticamente el riesgo de colisiones y el consumo de energía.
@@ -309,6 +309,59 @@ Por esta razón, en la implementación real se ajustó la radio LoRa SX1262 bajo
 \end{table}
 
 Con esta configuración, un paquete LoRa con la carga útil máxima del sistema (\SI{240}{\byte}) tiene un tiempo en el aire de apenas \SI{24.8}{\milli\second}, permitiendo transferir una fotografía de \SI{20}{\kilo\byte} en menos de \SI{5}{\second} bajo condiciones normales de propagación.
+
+\subsection{Diseño y Caracterización de la Antena J-Pole para la Banda de 915 MHz}
+\label{subsec:diseno_antena_jpole}
+
+Las antenas helicoidales comerciales suelen presentar baja eficiencia y alta sensibilidad a la falta de un plano de tierra metálico al montarse en gabinetes poliméricos IP67. Para superar esto en entornos fluviales, se diseñó y simuló mediante el software Ansys HFSS 15.0 una antena J-Pole sintonizada a \SI{915}{\mega\hertz} (banda ISM de \SI{902}{\mega\hertz} a \SI{928}{\mega\hertz}). Esta arquitectura prescinde de radiales gracias a su acoplamiento por \textit{stub} de cuarto de onda ($\lambda/4$), ofrece aterrizaje en corriente directa (\textit{DC-grounded}) frente a descargas electrostáticas y brinda cobertura omnidireccional ($360^\circ$) ideal para enlazar nodos en cauces sinuosos con \SI{10}{\decibel}m de potencia.
+
+\subsubsection{Geometría y Dimensionamiento Físico}
+Para $f_0 = \SI{915}{\mega\hertz}$ ($\lambda_0 = c/f_0 \approx \SI{327.6}{\milli\meter}$), la antena se fabricó en conductor rígido de cobre de $\varnothing = \SI{2}{\milli\meter}$ con las cotas mostradas en la Figura~\ref{fig:jpole_render}. El diseño consta de un brazo corto (\textit{stub}) de \SI{82}{\milli\meter} ($\approx \lambda_0 / 4$) separado \SI{10}{\milli\meter} del elemento principal y cortocircuitado en su base, junto con un brazo largo de \SI{283}{\milli\meter} totales que deja una sección radiante superior de \SI{201}{\milli\meter} ($\approx 0.61\lambda_0$, próxima a $\frac{5}{8}\lambda_0$) para comprimir el lóbulo de radiación y elevar la ganancia. Como muestra el detalle \textbf{A} de la Figura~\ref{fig:jpole_render}, la alimentación coaxial de \SI{50}{\ohm} se conecta a \SI{24}{\milli\meter} de la base para igualar la impedancia del transceptor SX1262.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.78\textwidth]{Documento/Imagenes/Implementación/Antenas/jpole_render.pdf}
+    \caption{Geometría y dimensiones físicas de la antena J-Pole de cobre ($\varnothing = \SI{2}{\milli\meter}$) diseñada para \SI{915}{\mega\hertz}, con detalle A de la sección de acoplamiento y altura del punto de alimentación.}
+    \label{fig:jpole_render}
+\end{figure}
+
+\subsubsection{Adaptación de Impedancia y Relación de Onda Estacionaria (ROE)}
+En la simulación respecto a \SI{50}{\ohm} (Figura~\ref{fig:jpole_roe}), la antena registra a \SI{915}{\mega\hertz} una ROE de \textbf{1.114:1} ($|S_{11}| \approx \SI{25.4}{\decibel}$), reflejando menos del $0.3\%$ de la potencia transmitida, con un mínimo de \textbf{1.110:1} en \SI{916}{\mega\hertz}. En los extremos de la banda (\SI{902}{\mega\hertz} y \SI{928}{\mega\hertz}), la ROE se mantiene en $1.52:1$ y $1.40:1$, operando holgadamente bajo el criterio de $2:1$ en los \SI{26}{\mega\hertz} de espectro útil.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.78\textwidth]{Documento/Imagenes/Implementación/Antenas/jpole_roe.pdf}
+    \caption{Curva simulada de Relación de Onda Estacionaria (ROE) respecto a \SI{50}{\ohm} de la antena J-Pole a lo largo de la banda ISM de \SI{902}{\mega\hertz} a \SI{928}{\mega\hertz}.}
+    \label{fig:jpole_roe}
+\end{figure}
+
+Una vez construida físicamente la antena, se validó su acoplamiento real mediante un analizador vectorial de redes (VNA) centrado en \SI{915.0}{\mega\hertz} con un ancho de barrido (\textit{span}) de \SI{50}{\mega\hertz} (Figura~\ref{fig:jpole_vna}). A la frecuencia central de operación (marcador \texttt{M1}), el prototipo exhibió una impedancia compleja de $Z_{\text{in}} = 51.67 + j\SI{0.379}{\ohm}$ en la carta de Smith —prácticamente resistiva pura y acoplada a la línea de \SI{50}{\ohm}— alcanzando una ROE medida de \textbf{1.034:1} ($|S_{11}| \approx \SI{-35.5}{\decibel}$), lo que corrobora la fidelidad del modelo electromagnético simulado.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.72\textwidth]{Documento/Imagenes/Implementación/Antenas/VNA_Result.png}
+    \caption{Medición experimental en VNA de la antena J-Pole fabricada (\SI{915}{\mega\hertz}, \textit{span} de \SI{50}{\mega\hertz}), mostrando una ROE de $1.034:1$ e impedancia de $51.67 + j\SI{0.379}{\ohm}$ en la carta de Smith.}
+    \label{fig:jpole_vna}
+\end{figure}
+
+\subsubsection{Patrones de Radiación}
+Los cortes polares de ganancia realizada a \SI{915}{\mega\hertz} (Figura~\ref{fig:jpole_polares}) confirman un perfil azimutal ($XY$, $\theta = 90^\circ$) prácticamente circular sin zonas ciegas horizontales, y un plano de elevación ($XZ$, $\varphi = 0^\circ$) con lóbulos principales en $\theta \approx \pm 50^\circ\text{--}60^\circ$, nulos axiales y una ligera asimetría inherente a la corriente en el \textit{stub}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.80\textwidth]{Documento/Imagenes/Implementación/Antenas/jpole_polares_915mhz.pdf}
+    \caption{Diagramas polares de ganancia realizada total a \SI{915}{\mega\hertz}: (a) corte azimutal en el plano $XY$ ($\theta = 90^\circ$) y (b) corte en elevación en el plano $XZ$ ($\varphi = 0^\circ$).}
+    \label{fig:jpole_polares}
+\end{figure}
+
+Finalmente, el patrón tridimensional de la Figura~\ref{fig:jpole_3d} ilustra la distribución toroidal principal alrededor del eje $z$ con una ganancia máxima de \textbf{\SI{4.18}{\decibel}i}, superando a un dipolo de media onda (\SI{2.15}{\decibel}i) y favoreciendo el enlace entre riberas con desniveles topográficos.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{Documento/Imagenes/Implementación/Antenas/jpole_patron_3d_915mhz.pdf}
+    \caption{Patrón de radiación tridimensional de la antena J-Pole a \SI{915}{\mega\hertz}, mostrando la distribución toroidal de ganancia realizada total con un pico de \SI{4.18}{\decibel}i.}
+    \label{fig:jpole_3d}
+\end{figure}
 
 \subsection{Estructura de Trama y Tipos de Mensajes}
 Para ordenar el intercambio de información entre los nodos y el concentrador, se diseñó una estructura de trama binaria compacta empaquetada a nivel de byte (\texttt{\#pragma pack(push, 1)}). Cada paquete transmitido por el aire inicia con una cabecera (\texttt{LoRaHeader}) de 9 bytes cuyos campos se describen en el Cuadro \ref{tab:trama_lora_header}.
@@ -693,7 +746,7 @@ Para verificar el comportamiento del nodo durante las pruebas en campo sin tener
     \item \textbf{Encabezado superior:} Muestra el identificador único del dispositivo en la red (por ejemplo, \texttt{MONICA NODO 1}) sobre una franja azul.
     \item \textbf{Fila de indicadores satelitales y de batería:} Informa si el GPS tiene posición fijada (\texttt{FIX} en verde o \texttt{NO} en amarillo con el número de satélites visibles) y el porcentaje de batería mediante un icono dinámico que cambia de color (verde para $>50\%$, amarillo entre $20\%$ y $50\%$, y rojo para $<20\%$).
     \item \textbf{Tarjeta de estado operativo:} Indica de manera directa qué está haciendo el nodo en cada momento: si se encuentra esperando órdenes (\texttt{ESCUCHANDO}), si pasó a ahorro de energía (\texttt{DURMIENDO}), si está transmitiendo lecturas (\texttt{ENVIANDO TELEM}) o si está fungiendo como repetidor para extender la señal de un nodo contiguo (\texttt{REPETIDOR LORA}, como se aprecia en la Figura \ref{fig:pantallas_tft_estados}(c)).
-    \item \textbf{Pie de información técnica:} Muestra datos de diagnóstico adicionales, tales como el tiempo de separación entre paquetes (\textit{pacing}) para evitar colisiones o el nivel de potencia recibida (RSSI).
+    \item \textbf{Pie de información técnica:} Muestra datos de diagnóstico contextuales y de red en la zona inferior de la pantalla: en reposo o espera indica el tiempo de separación entre ráfagas (\textit{pacing}) para prevenir colisiones en el canal (por ejemplo, \texttt{Pacing: 5000 ms} en la Figura \ref{fig:pantallas_tft_estados}(a)), mientras que durante eventos de retransmisión multi-salto o recepción de comandos despliega la traza física de los saltos de enrutamiento (como \texttt{Ruta: N3->N2->N0} en la Figura \ref{fig:pantallas_tft_estados}(c)) o el progreso de transferencia.
 \end{itemize}
 
 \begin{figure}[H]
@@ -702,7 +755,7 @@ Para verificar el comportamiento del nodo durante las pruebas en campo sin tener
     \hfill
     \subfigure[Modo bajo consumo (\texttt{DURMIENDO})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/10_durmiendo.png}}
     \hfill
-    \subfigure[Modo repetidor de red (\texttt{REPETIDOR})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/9_repetidor_relay.png}}
+    \subfigure[Modo repetidor multi-salto (\texttt{REPETIDOR LORA})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/9_repetidor_relay.png}}
     \caption{Estados operativos del nodo sensor desplegados en la interfaz visual de la pantalla TFT ST7735 integrada.}
     \label{fig:pantallas_tft_estados}
 \end{figure}
@@ -735,7 +788,7 @@ Para materializar la solución de coexistencia de buses y evitar cableado volant
 \begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Concentrador_Draftsman.pdf}
-    \caption{Plano de fabricación y ensamble de la tarjeta del nodo concentrador (\textit{Draftsman}), mostrando el acoplamiento superior del microcontrolador Heltec y el adaptador MicroSD inferior.}
+    \caption{Plano de fabricación y ensamble de la tarjeta del nodo concentrador, mostrando el acoplamiento superior del microcontrolador Heltec y el adaptador MicroSD inferior.}
     \label{fig:pcb_conc_draftsman}
 \end{figure}
 
@@ -833,13 +886,26 @@ En la Figura \ref{fig:flujo_zero_memory} se presenta el diagrama de bloques func
 \end{figure}
 
 \subsection{Interfaz de Supervisión Local en Pantalla TFT}
-Para facilitar el diagnóstico en campo sin necesidad de transportar una computadora portátil, el firmware del concentrador aprovecha la pantalla TFT integrada de la Heltec. La interfaz gráfica divide el espacio visual en paneles informativos de fácil lectura que exhiben en tiempo real:
+Para facilitar el diagnóstico en campo sin necesidad de transportar una computadora portátil, el firmware del concentrador aprovecha la pantalla TFT integrada de la tarjeta Heltec Wireless Tracker. La interfaz gráfica divide el espacio visual en cuatro paneles estructurados que exhiben en tiempo real:
 \begin{itemize}
-    \item El estado de la conectividad Wi-Fi y la conexión con el broker MQTT.
-    \item La cantidad de satélites GNSS enganchados y la sincronización horaria.
-    \item Los indicadores de calidad de radio del último paquete recibido: nivel de señal RSSI (en \SI{}{\decibel}m) y relación señal a ruido SNR (en \SI{}{\decibel}).
-    \item El progreso visual de recepción y reensamblaje de imágenes fragmentadas, mostrando el porcentaje de bloques acumulados.
+    \item \textbf{Encabezado superior:} Muestra el identificador de la estación base sobre fondo azul marino (\texttt{MONICA GATEWAY}).
+    \item \textbf{Fila de estados de almacenamiento y conectividad:} Indica el estado de inicialización de la tarjeta de memoria (\texttt{SD: OK} o \texttt{ER}) y el estado del enlace inalámbrico Wi-Fi y conexión con el broker MQTT (\texttt{WF: OK}, \texttt{MQ} o \texttt{ER}).
+    \item \textbf{Tarjeta central de estado operativo:} Informa la actividad del concentrador, indicando si se encuentra a la escucha (\texttt{ESCUCHANDO}), procesando peticiones o recibiendo ráfagas de imagen (\texttt{RECIBIENDO FOTO}), junto con el nodo emisor involucrado.
+    \item \textbf{Pie de información técnica y red:} Despliega la dirección IP local asignada al concentrador en la red local (por ejemplo, \texttt{IP: 192.168.1.150}) o el progreso dinámico y estado de reensamblaje durante la transferencia de fragmentos de fotografía.
 \end{itemize}
+
+En la Figura~\ref{fig:pantallas_tft_gateway} se ilustran las tres vistas principales desplegadas en el nodo concentrador durante su ciclo de vida operativo: el arranque del sistema, el reposo a la escucha de paquetes con los servicios de red activos, y la recepción en tiempo real de una ráfaga de paquetes de imagen LoRa.
+
+\begin{figure}[H]
+    \centering
+    \subfigure[Secuencia de inicialización (\texttt{BOOT})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/12_gateway_boot.png}}
+    \hfill
+    \subfigure[Modo en espera (\texttt{ESCUCHANDO})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/13_gateway_running.png}}
+    \hfill
+    \subfigure[Recepción de imagen (\texttt{RECIBIENDO FOTO})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/14_gateway_rx_foto.png}}
+    \caption{Estados operativos del nodo concentrador (Gateway) desplegados en la pantalla TFT ST7735 integrada.}
+    \label{fig:pantallas_tft_gateway}
+\end{figure}
 
 \subsection{Justificación del Despliegue de Infraestructura Local frente a Servicios en la Nube}
 En las fases iniciales de análisis (Capítulo 4) se había contemplado el uso de la plataforma comercial \textbf{AWS IoT Core} para la gestión de dispositivos y recepción de datos del concentrador. No obstante, durante la implementación práctica de la plataforma \textbf{MONICA} se optó por sustituir este servicio por una arquitectura basada en contenedores \textbf{Docker}, desplegando localmente un broker \textbf{Mosquitto MQTT}, una base de datos \textbf{PostgreSQL} y un repositorio de almacenamiento de objetos compatible con S3 (\textbf{MinIO}).
