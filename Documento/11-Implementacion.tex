@@ -145,7 +145,7 @@ La placa incorpora zócalos hembra tipo tira de pines para alojar directamente a
 Para evitar el desgaste electroquímico acelerado de las sondas sumergidas en el cauce fluvial y eliminar consumos parásitos de corriente durante los periodos de reposo, ningún sensor permanece energizado permanentemente. En este subsistema (Figura \ref{fig:sch_main_p3}) se concentran las etapas de conmutación de potencia e interfaces analógicas:
 \begin{itemize}
     \item \textbf{Conmutación de estado sólido por canal (Figura \ref{fig:sch_main_p3}):} Cada una de las interfaces de sensores (conectores polarizados JST-PH de 2.0 mm de paso, designados como J3 para pH, J4 para Oxígeno Disuelto, J5 para Conductividad Eléctrica, J6 para Turbidez y J7 para Temperatura) dispone de un par complementario de transistores MOSFET. El transistor de canal N de nivel lógico (AO3400A, como Q2, Q4, Q6, Q12 y Q14) es excitado por las líneas de control del multiplexor, saturando y conmutando a su vez la compuerta del transistor de potencia de canal P (AO3401A, como Q3, Q5, Q7, Q13 y Q15). Este diseño suministra el riel de \SI{5}{\volt} a cada sonda únicamente durante los milisegundos que toma estabilizar la lectura química.
-    \item \textbf{Acondicionamiento y filtrado de señal:} Cada línea de alimentación cuenta con un condensador cerámico de desacoplo de \SI{100}{\nano\farad} (C6 a C14) y una resistencia de descarga rápida a tierra de \SI{10}{\kilo\ohm}. Asimismo, los divisores resistivos de atenuación conformados por las resistencias R6 a R35 reducen la amplitud de las señales analógicas para ajustarlas a la ventana de medición segura del convertidor ADC del microcontrolador (\SI{0}{\volt} a \SI{3.1}{\volt}).
+    \item \textbf{Acondicionamiento y filtrado de señal:} Cada línea de alimentación cuenta con un condensador cerámico de desacoplo de \SI{100}{\nano\farad} (C6 a C14) y una resistencia de descarga rápida a tierra de \SI{10}{\kilo\ohm}. Aunque el esquemático y la placa contemplan las huellas para divisores resistivos de atenuación (R6 a R35) pensados originalmente para operar sondas a \SI{5}{\volt}, durante el ensamble físico de las tarjetas se comprobó la operación estable de los sensores a \SI{3.3}{\volt}; por ello, se optó por puentear la etapa colocando una resistencia de \SI{0}{\ohm} en serie y omitir el montaje de la resistencia en derivación a tierra, entregando la señal analógica directamente al convertidor ADC del microcontrolador (\SI{0}{\volt} a \SI{3.1}{\volt}).
     \item \textbf{Interruptores de periféricos auxiliares:} Se incorporaron etapas de conmutación MOSFET idénticas para gobernar el suministro eléctrico de la cámara (Q16 y Q17, activados por la señal \texttt{CAM\_EN}) y para habilitar el convertidor elevador de tensión (Q18, controlado por \texttt{BST\_EN}).
     \item \textbf{Puntos de prueba metálicos (TP1 a TP21):} Para facilitar el diagnóstico, verificación de voltajes y rastreo de fallas en el laboratorio, se colocaron 21 puntos de prueba circulares de cobre distribuidos estratégicamente: TP1 y TP2 en la etapa de carga solar (Figura \ref{fig:sch_main_p1}), y TP3 a TP21 en la etapa de potencia y sensado (Figura \ref{fig:sch_main_p3}), permitiendo validar con multímetro u osciloscopio la llegada de alimentación a cada sonda, la conmutación de compuertas y el nivel de las señales analógicas atenuadas.
 \end{itemize}
@@ -170,6 +170,39 @@ La tarjeta principal se monta en el fondo de un gabinete industrial con certific
 El firmware del nodo sensor monitorea permanentemente el estado de carga del acumulador de litio mediante el convertidor analógico-digital (ADC) del ESP32-S3 en el pin GPIO1, el cual está conectado internamente al divisor resistivo propio de la placa Heltec ($390\,\text{k}\Omega / 100\,\text{k}\Omega$, factor de conversión nominal aproximado de 4.9). La lectura se realiza a través de la función calibrada de fábrica por eFuse \texttt{analogReadMilliVolts()}, mapeando el porcentaje de carga remanente entre \SI{3.2}{\volt} (0\%) y \SI{4.2}{\volt} (100\%) para su transmisión telemétrica periódica.
 
 Para asegurar que la medición refleje la energía química real de la celda y no una lectura sobrestimada por la corriente entrante del cargador solar MPPT, el firmware activa temporalmente la señal de corte \texttt{SOL\_DIS} antes de muestrear la batería. Al desacoplar el panel solar durante unos milisegundos, el microcontrolador lee la tensión de circuito abierto (\textit{Open Circuit Voltage}, OCV) estabilizada, tras lo cual reactiva de inmediato el paso de energía fotovoltaica.
+
+\subsection{Adquisición, Conversión y Calibración de Sensores}
+\label{subsec:conversion_calibracion_sensores}
+
+Dado que las tarjetas ensambladas operan las sondas a \SI{3.3}{\volt} y trasladan sus salidas analógicas de forma directa mediante puentes de \SI{0}{\ohm} sin divisor resistivo a tierra, el firmware lee exactamente la tensión generada por cada transductor ($V_{\text{sonda}} = V_{\text{ADC}}$) sin aplicar factores de reconstrucción adicionales. La secuencia de adquisición y conversión ejecutada en el \textbf{Core 1} comprende las siguientes etapas:
+
+\begin{enumerate}
+    \item \textbf{Lectura digital de temperatura (primera etapa):} El sensor sumergible \textbf{DS18B20} se consulta mediante los protocolos \textit{OneWire} y \textit{DallasTemperature} en resolución de 12 bits ($\pm\SI{0.0625}{\celsius}$). Esta lectura se ejecuta antes que los canales analógicos, ya que la temperatura del agua ($T$) interviene directamente en la compensación térmica de la conductividad eléctrica y del oxígeno disuelto.
+    \item \textbf{Muestreo filtrado por canal en el ADC:} Para cada sonda analógica, el microcontrolador selecciona el canal correspondiente en el multiplexor \texttt{MM74HC4052M}, espera el tiempo de estabilización de la etapa de potencia y toma múltiples muestras consecutivas mediante \texttt{analogReadMilliVolts()}. El conjunto de muestras se ordena para descartar valores atípicos mediante un filtro de mediana (o promedio recortado), obteniendo un voltaje $V_{\text{ADC}}$ libre de picos de conmutación y calibrado de fábrica mediante los valores \textit{eFuse} del ESP32-S3.
+    \item \textbf{Conversión a magnitudes fisicoquímicas y calibración:} Una vez obtenido el voltaje estabilizado en voltios ($V_{\text{ADC}}$), cada parámetro se calcula conforme a las ecuaciones de calibración correspondientes:
+    \begin{itemize}
+        \item \textbf{Potencial de Hidrógeno (pH):} Sigue una relación lineal respecto al voltaje del electrodo ajustada mediante \textbf{calibración de dos puntos} con soluciones patrón (\textit{buffers} de $\text{pH} = 7.00$ y $\text{pH} = 4.00$):
+        \begin{equation}
+            \text{pH} = m_{\text{pH}} \cdot V_{\text{ADC}} + b_{\text{pH}}
+            \label{eq:conv_ph}
+        \end{equation}
+        donde la pendiente $m_{\text{pH}}$ y la ordenada al origen $b_{\text{pH}}$ compensan la deriva propia del electrodo a \SI{3.3}{\volt}.
+
+        \item \textbf{Conductividad Eléctrica (CE):} Debido a que la movilidad iónica varía con la temperatura del agua, la lectura se compensa primero a la temperatura estándar de referencia de \SI{25}{\celsius} ($\alpha = 0.02\;\text{\si{\per\celsius}}$) y se escala con la constante de celda $K$ obtenida en la calibración con soluciones estándar (\SI{1413}{\micro\siemens\per\centi\meter} y \SI{12.88}{\milli\siemens\per\centi\meter}):
+        \begin{equation}
+            V_{\text{comp}} = \frac{V_{\text{ADC}}}{1 + 0.02\,(T - 25)}, \qquad \text{CE}\;(\si{\micro\siemens\per\centi\meter}) = K \cdot f(V_{\text{comp}})
+            \label{eq:conv_ce}
+        \end{equation}
+
+        \item \textbf{Turbidez (SEN0189):} El modelo polinómico de referencia del fabricante ($\text{NTU} = -1120.4\,V^2 + 5742.3\,V - 4352.9$) está caracterizado originalmente para una alimentación de \SI{5.0}{\volt}. Al energizar el sensor óptico a \SI{3.3}{\volt}, el voltaje de salida en agua limpia se escala proporcionalmente; por ello, el firmware normaliza la tensión medida ($V_{\text{eq}} = V_{\text{ADC}} \cdot \frac{5.0}{3.3}$) o aplica el ajuste experimental en cero obtenido con agua destilada ($0\;\text{NTU}$), acotando el resultado dentro del rango operativo de $0$ a $3000\;\text{NTU}$.
+
+        \item \textbf{Oxígeno Disuelto (OD):} La concentración se calcula de forma proporcional entre el voltaje actual de la sonda galvánica y el voltaje de saturación calibrado ($V_{\text{sat}}$) en aire húmedo o agua aireada, multiplicado por la solubilidad teórica del oxígeno en agua dulce a la temperatura medida ($\text{DO}_{\text{sat}}(T)$):
+        \begin{equation}
+            \text{OD}\;(\si{\milli\gram\per\liter}) = \frac{V_{\text{ADC}}}{V_{\text{sat}}} \cdot \text{DO}_{\text{sat}}(T)
+            \label{eq:conv_od}
+        \end{equation}
+    \end{itemize}
+\end{enumerate}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % SECCION: UNIDAD DE CAPTURA DE IMAGEN %
