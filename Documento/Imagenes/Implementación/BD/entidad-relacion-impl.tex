@@ -1,0 +1,228 @@
+\begin{tikzpicture}[
+    scale=0.88, every node/.style={transform shape},
+    entity_core/.style={
+        rectangle split,
+        rectangle split parts=2,
+        draw=blue!75!black,
+        thick,
+        rounded corners=3pt,
+        fill=blue!4,
+        rectangle split part fill={blue!16, white},
+        text width=4.8cm,
+        align=left,
+        font=\scriptsize
+    },
+    entity_auth/.style={
+        rectangle split,
+        rectangle split parts=2,
+        draw=teal!75!black,
+        thick,
+        rounded corners=3pt,
+        fill=teal!4,
+        rectangle split part fill={teal!16, white},
+        text width=4.6cm,
+        align=left,
+        font=\scriptsize
+    },
+    entity_audit/.style={
+        rectangle split,
+        rectangle split parts=2,
+        draw=purple!75!black,
+        thick,
+        rounded corners=3pt,
+        fill=purple!4,
+        rectangle split part fill={purple!15, white},
+        text width=5.3cm,
+        align=left,
+        font=\scriptsize
+    },
+    entity_sched/.style={
+        rectangle split,
+        rectangle split parts=2,
+        draw=orange!80!black,
+        thick,
+        rounded corners=3pt,
+        fill=orange!4,
+        rectangle split part fill={orange!18, white},
+        text width=4.7cm,
+        align=left,
+        font=\scriptsize
+    },
+    fk_line/.style={
+        draw=blue!80!black,
+        thick
+    },
+    fk_sched/.style={
+        draw=orange!85!black,
+        thick
+    },
+    card_lbl/.style={
+        font=\tiny\bfseries,
+        fill=white,
+        inner sep=1.5pt,
+        rounded corners=1pt
+    }
+]
+
+    % =========================================================
+    % CONTENEDORES DE DOMINIO FUNCIONAL
+    % =========================================================
+    \draw[dashed, draw=blue!55!black, fill=blue!2, rounded corners=5pt] (-0.3, 3.85) rectangle (17.5, 13.0);
+    \node[anchor=north west, font=\footnotesize\bfseries, color=blue!80!black] at (-0.05, 12.8) {Dominio 1: Control de Acceso y Núcleo Telemétrico / Visión Artificial};
+
+    \draw[dashed, draw=orange!70!black, fill=orange!2, rounded corners=5pt] (-0.3, -5.65) rectangle (17.5, 3.4);
+    \node[anchor=north west, font=\footnotesize\bfseries, color=orange!80!black] at (-0.05, 3.2) {Dominio 2: Auditoría de Red, Cola de Comandos y Motor de Rutinas Programadas};
+
+    % =========================================================
+    % DOMINIO 1: NUCLEO TELEMETRICO Y ACCESO
+    % =========================================================
+
+    % 1. USERS (Independiente - RBAC)
+    \node[entity_auth, anchor=north west] (users) at (0.1, 11.4) {
+        \nodepart{text} \textbf{users}
+        \nodepart{second}
+        \underline{user\_id} : SERIAL \textbf{(PK)}\\
+        full\_name : VARCHAR(100)\\
+        email : VARCHAR(100) \textbf{(UQ)}\\
+        password\_hash : VARCHAR(255)\\
+        role : VARCHAR(20)\\
+        is\_active : BOOLEAN
+    };
+
+    % 2. NODES (Estaciones de Monitoreo)
+    \node[entity_core, anchor=north west] (nodes) at (5.4, 11.4) {
+        \nodepart{text} \textbf{nodes}
+        \nodepart{second}
+        \underline{node\_id} : VARCHAR(20) \textbf{(PK)}\\
+        description : VARCHAR(100)\\
+        latitude : DECIMAL(10,8)\\
+        longitude : DECIMAL(11,8)\\
+        last\_seen : TIMESTAMP(6)\\
+        key\_hash : VARCHAR(64) \textbf{(UQ)}\\
+        is\_active : BOOLEAN
+    };
+
+    % 3. SENSOR_READINGS
+    \node[entity_core, anchor=north west, text width=5.2cm] (readings) at (11.8, 12.25) {
+        \nodepart{text} \textbf{sensor\_readings}
+        \nodepart{second}
+        \underline{reading\_id} : SERIAL \textbf{(PK)}\\
+        \dashuline{node\_id} : VARCHAR(20) \textbf{(FK)}\\
+        timestamp : TIMESTAMP(6)\\
+        ph : DECIMAL(4,2)\\
+        dissolved\_oxygen : DECIMAL(5,2)\\
+        turbidity : DECIMAL(6,2)\\
+        conductivity : DECIMAL(8,2)\\
+        temperature : DECIMAL(5,2)\\
+        battery\_level : DECIMAL(4,2)
+    };
+
+    % 4. WASTE_DETECTIONS
+    \node[entity_core, anchor=north west, text width=5.2cm] (detections) at (11.8, 7.8) {
+        \nodepart{text} \textbf{waste\_detections}
+        \nodepart{second}
+        \underline{detection\_id} : SERIAL \textbf{(PK)}\\
+        \dashuline{node\_id} : VARCHAR(20) \textbf{(FK)}\\
+        timestamp : TIMESTAMP(6)\\
+        coverage\_percent : DECIMAL(5,2)\\
+        image\_original : VARCHAR(255)\\
+        image\_masked : VARCHAR(255)\\
+        model\_version : VARCHAR(50)\\
+        confidence : DECIMAL(3,2)
+    };
+
+    % Relaciones estrictas Dominio 1 (nodes -> readings y detections)
+    \coordinate (bus_d1) at (11.0, 9.6);
+    \draw[fk_line] (nodes.east) -- (nodes.east -| bus_d1);
+    \draw[fk_line, -latex] (nodes.east -| bus_d1) |- node[pos=0.72, above=1pt, card_lbl, text=blue!80!black] {$1:N$} (readings.west);
+    \draw[fk_line, -latex] (nodes.east -| bus_d1) |- node[pos=0.72, above=1pt, card_lbl, text=blue!80!black] {$1:N$} (detections.west);
+
+    % =========================================================
+    % DOMINIO 2: AUDITORIA, COMANDOS Y PLANIFICADOR
+    % =========================================================
+
+    % 5. NETWORK_LOGS (Independiente)
+    \node[entity_audit, anchor=north west] (logs) at (0.1, 2.55) {
+        \nodepart{text} \textbf{network\_logs}
+        \nodepart{second}
+        \underline{log\_id} : SERIAL \textbf{(PK)}\\
+        timestamp : TIMESTAMP(6)\\
+        level : VARCHAR(20)\\
+        message : TEXT\\
+        node\_id : VARCHAR(20)\\
+        is\_read : BOOLEAN\\
+        acknowledged\_at : TIMESTAMP(6)\\
+        acknowledged\_by : VARCHAR(100)
+    };
+
+    % 6. NETWORK_COMMANDS (Independiente)
+    \node[entity_audit, anchor=north west] (commands) at (0.1, -1.75) {
+        \nodepart{text} \textbf{network\_commands}
+        \nodepart{second}
+        \underline{command\_id} : SERIAL \textbf{(PK)}\\
+        timestamp : TIMESTAMP(6)\\
+        type : VARCHAR(50)\\
+        target\_node\_id : VARCHAR(20)\\
+        parameters : TEXT\\
+        status : VARCHAR(20)\\
+        response : TEXT
+    };
+
+    % 7. ROUTINES
+    \node[entity_sched, anchor=north west] (routines) at (6.05, 2.55) {
+        \nodepart{text} \textbf{routines}
+        \nodepart{second}
+        \underline{routine\_id} : SERIAL \textbf{(PK)}\\
+        name : VARCHAR(100)\\
+        description : TEXT\\
+        days\_of\_week : VARCHAR(50)\\
+        hour : INTEGER\\
+        minute : INTEGER\\
+        is\_active : BOOLEAN\\
+        created\_at : TIMESTAMP(6)
+    };
+
+    % 8. ROUTINE_STEPS
+    \node[entity_sched, anchor=north west, text width=5.1cm] (r_steps) at (11.9, 2.55) {
+        \nodepart{text} \textbf{routine\_steps}
+        \nodepart{second}
+        \underline{step\_id} : SERIAL \textbf{(PK)}\\
+        \dashuline{routine\_id} : INTEGER \textbf{(FK)}\\
+        type : VARCHAR(50)\\
+        target\_node\_id : VARCHAR(20)\\
+        order : INTEGER
+    };
+
+    % 9. ROUTINE_EXECUTIONS
+    \node[entity_sched, anchor=north west] (r_execs) at (6.05, -2.0) {
+        \nodepart{text} \textbf{routine\_executions}
+        \nodepart{second}
+        \underline{execution\_id} : SERIAL \textbf{(PK)}\\
+        \dashuline{routine\_id} : INTEGER \textbf{(FK)}\\
+        status : VARCHAR(20)\\
+        started\_at : TIMESTAMP(6)\\
+        finished\_at : TIMESTAMP(6)
+    };
+
+    % 10. ROUTINE_EXECUTION_STEPS
+    \node[entity_sched, anchor=north west, text width=5.1cm] (r_exec_steps) at (11.9, -0.95) {
+        \nodepart{text} \textbf{routine\_execution\_steps}
+        \nodepart{second}
+        \underline{exec\_step\_id} : SERIAL \textbf{(PK)}\\
+        \dashuline{execution\_id} : INTEGER \textbf{(FK)}\\
+        step\_id : INTEGER\\
+        node\_id : VARCHAR(20)\\
+        type : VARCHAR(50)\\
+        attempt : INTEGER\\
+        command\_id : INTEGER\\
+        status : VARCHAR(20)\\
+        started\_at : TIMESTAMP(6)\\
+        finished\_at : TIMESTAMP(6)
+    };
+
+    % Relaciones estrictas Dominio 2 (con Cascade en Prisma)
+    \draw[fk_sched, -latex] (routines.east |- r_steps.center) -- node[midway, above=1.5pt, card_lbl, text=orange!85!black] {$1:N$} (r_steps.west);
+    \draw[fk_sched, -latex] (routines.south) -- node[midway, right=2pt, card_lbl, text=orange!85!black] {$1:N$} (r_execs.north);
+    \draw[fk_sched, -latex] (r_execs.east) -- node[midway, above=1.5pt, card_lbl, text=orange!85!black] {$1:N$} (r_exec_steps.west |- r_execs.east);
+
+\end{tikzpicture}
