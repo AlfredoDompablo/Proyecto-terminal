@@ -87,9 +87,9 @@ Con base en la arquitectura de multiplexación síncrona y los cálculos de los 
 
 La placa presenta unas dimensiones compactas de $53.50 \times 70.00\,\text{mm}$ (Figura \ref{fig:pcb_main_draftsman}), integrando un plano de masa continuo (GND) en ambas caras que cumple una función crítica: blindar las líneas de alta impedancia de los electrodos analógicos (pH y oxígeno disuelto) frente al ruido de radiofrecuencia generado por las ráfagas de transmisión del transceptor LoRa a \SI{915}{\mega\hertz}.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Main_draftsman.pdf}
+    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Main_draftsman.pdf}
     \caption{Plano de fabricación y ensamble de la tarjeta principal del nodo sensor, mostrando vistas de capas de cobre Top/Bottom y proyecciones 3D isométricas.}
     \label{fig:pcb_main_draftsman}
 \end{figure}
@@ -119,9 +119,9 @@ El circuito implementado opera con base en los siguientes elementos del esquemá
     \item \textbf{Corte de aislamiento solar (\texttt{SOL\_DIS}):} Para que el microcontrolador pueda medir la tensión real de circuito abierto (OCV) de la batería sin la perturbación de la corriente inyectada por el panel, se agregó una etapa de desconexión electrónica gobernada por software (Figura \ref{fig:sch_main_p3}): formada por los transistores Q8, Q9 y Q10 junto con el diodo D4 (SS24), los cuales interrumpen temporalmente el paso fotovoltaico a petición del firmware.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[page=1, width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
+    \includegraphics[page=1, width=0.90\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
     \caption{Diagrama esquemático de la etapa de gestión de energía y cargador solar MPPT CN3791 en la tarjeta principal.}
     \label{fig:sch_main_p1}
 \end{figure}
@@ -134,9 +134,9 @@ La placa incorpora zócalos hembra tipo tira de pines para alojar directamente a
     \item \textbf{Convertidor elevador auxiliar de \SI{5}{\volt} (U2):} Módulo elevador de tensión (\textit{step-up boost}) localizado en la parte inferior derecha de la Figura \ref{fig:sch_main_p2}. Se alimenta desde la línea de batería \texttt{IN\_BST} bajo el gobierno del pin digital \texttt{BST\_EN} (GPIO26) y del transistor de paso correspondiente, garantizando un riel estable de \SI{5}{\volt} tanto para las sondas analógicas como para la alimentación bajo demanda de la cámara.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[page=2, width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
+    \includegraphics[page=2, width=0.90\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
     \caption{Diagrama esquemático de la unidad de control, microcontrolador Heltec, multiplexor analógico dual e interfaces UART y elevador de voltaje en la tarjeta principal.}
     \label{fig:sch_main_p2}
 \end{figure}
@@ -150,9 +150,9 @@ Para evitar el desgaste electroquímico acelerado de las sondas sumergidas en el
     \item \textbf{Puntos de prueba metálicos (TP1 a TP21):} Para facilitar el diagnóstico, verificación de voltajes y rastreo de fallas en el laboratorio, se colocaron 21 puntos de prueba circulares de cobre distribuidos estratégicamente: TP1 y TP2 en la etapa de carga solar (Figura \ref{fig:sch_main_p1}), y TP3 a TP21 en la etapa de potencia y sensado (Figura \ref{fig:sch_main_p3}), permitiendo validar con multímetro u osciloscopio la llegada de alimentación a cada sonda, la conmutación de compuertas y el nivel de las señales analógicas atenuadas.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[page=3, width=0.95\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
+    \includegraphics[page=3, width=0.90\textwidth]{Documento/Imagenes/Implementación/Circuitos/main_board.pdf}
     \caption{Diagrama esquemático de la etapa de conmutación de potencia de estado sólido y acondicionamiento analógico de sensores.}
     \label{fig:sch_main_p3}
 \end{figure}
@@ -201,7 +201,7 @@ Cuando el sistema requiere capturar una fotografía del cauce, el nodo maestro e
 
 En la Figura \ref{fig:secuencia_camara} se ilustra el diagrama de interacción temporal entre ambos microcontroladores durante este ciclo de adquisición y transferencia.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.85, every node/.style={transform shape},
@@ -257,9 +257,9 @@ A través de comandos de control enviados por la red LoRa (\texttt{CMD\_CONFIG\_
 
 Para alojar la unidad de visión artificial de borde y proporcionar una interfaz de operación local en campo, se diseñó la tarjeta de circuito impreso dedicada \textbf{PCB Cam} en el software Altium Designer (dimensiones de $30.00 \times 60.65\,\text{mm}$, sustrato FR-4 de 2 capas fabricado en JLCPCB, Figura \ref{fig:pcb_cam_draftsman}).
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Cam_Draftsman.pdf}
+    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Cam_Draftsman.pdf}
     \caption{Plano de fabricación y ensamble de la tarjeta de control de cámara, con vistas de capas de cobre y proyección 3D con pantalla OLED y encoder rotativo.}
     \label{fig:pcb_cam_draftsman}
 \end{figure}
@@ -271,9 +271,9 @@ Esta tarjeta presenta una distribución funcional de doble cara (cuyo diagrama e
     \item \textbf{Interconexión con la tarjeta principal:} La comunicación y el suministro de energía se realizan mediante un conector polarizado JST B4B-XH de 4 vías (J1, ubicado a la derecha en la Figura \ref{fig:sch_cam_board}): transmisión serial UART cruzada (\texttt{UART\_F2H} y \texttt{UART\_H2F}), línea de alimentación conmutada \texttt{VCC\_FN} (5 V administrados por los MOSFETs de la placa principal) y tierra común (GND).
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/Cam_board.pdf}
+    \includegraphics[width=0.90\textwidth]{Documento/Imagenes/Implementación/Circuitos/Cam_board.pdf}
     \caption{Diagrama esquemático de la tarjeta de control de cámara, mostrando la interconexión entre el ESP32-S3 CAM, la pantalla OLED, el encoder rotativo y el puerto UART.}
     \label{fig:sch_cam_board}
 \end{figure}
@@ -291,7 +291,7 @@ En la fase de análisis inicial se consideraron parámetros estándar para enlac
 
 Por esta razón, en la implementación real se ajustó la radio LoRa SX1262 bajo la biblioteca \textbf{RadioLib} con los parámetros mostrados en el Cuadro \ref{tab:parametros_lora}.
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \caption{Parámetros de configuración de la capa física LoRa para el enlace fluvial.}
     \label{tab:parametros_lora}
@@ -356,7 +356,7 @@ Los cortes polares de ganancia realizada a \SI{915}{\mega\hertz} (Figura~\ref{fi
 
 Finalmente, el patrón tridimensional de la Figura~\ref{fig:jpole_3d} ilustra la distribución toroidal principal alrededor del eje $z$ con una ganancia máxima de \textbf{\SI{4.18}{\decibel}i}, superando a un dipolo de media onda (\SI{2.15}{\decibel}i) y favoreciendo el enlace entre riberas con desniveles topográficos.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.62\textwidth]{Documento/Imagenes/Implementación/Antenas/jpole_patron_3d_915mhz.pdf}
     \caption{Patrón de radiación tridimensional de la antena J-Pole a \SI{915}{\mega\hertz}, mostrando la distribución toroidal de ganancia realizada total con un pico de \SI{4.18}{\decibel}i.}
@@ -366,7 +366,7 @@ Finalmente, el patrón tridimensional de la Figura~\ref{fig:jpole_3d} ilustra la
 \subsection{Estructura de Trama y Tipos de Mensajes}
 Para ordenar el intercambio de información entre los nodos y el concentrador, se diseñó una estructura de trama binaria compacta empaquetada a nivel de byte (\texttt{\#pragma pack(push, 1)}). Cada paquete transmitido por el aire inicia con una cabecera (\texttt{LoRaHeader}) de 9 bytes cuyos campos se describen en el Cuadro \ref{tab:trama_lora_header}.
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \caption{Estructura de la cabecera personalizada del protocolo LoRa (\texttt{LoRaHeader}).}
     \label{tab:trama_lora_header}
@@ -385,7 +385,7 @@ Para ordenar el intercambio de información entre los nodos y el concentrador, s
 
 El campo \texttt{type} clasifica el propósito de la trama mediante la enumeración \texttt{PacketType}. En la Tabla \ref{tab:tipos_paquete} se describe el catálogo completo de comandos de control emitidos por el concentrador, las respuestas y confirmaciones de la red, y las tramas de transporte de datos ambientales e imágenes (donde C indica Concentrador y N indica Nodo sensor).
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \small
     \caption{Catálogo de tipos de paquete del protocolo LoRa (\texttt{PacketType}).}
@@ -434,7 +434,7 @@ struct LoRaHeader {
 
 En la Figura \ref{fig:diagrama_tramas_lora} se presenta la anatomía a nivel de byte de la trama general de transmisión (\texttt{LoRaPacket}) junto con la descomposición estructural de los dos principales tipos de carga útil: la telemetría ambiental multivariable (\texttt{SensorPayload}) y los bloques de fragmentación de imagen JPEG (\texttt{DATA\_IMG\_CHUNK}).
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.82, every node/.style={transform shape},
@@ -551,7 +551,7 @@ Dado que el medio inalámbrico sobre cuerpos de agua está expuesto a atenuacion
 
 La Figura \ref{fig:diagrama_arq_selectivo} describe el intercambio de tramas y la recuperación autónoma ante la pérdida de un fragmento en el enlace de radio.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.85, every node/.style={transform shape},
@@ -617,7 +617,7 @@ El funcionamiento de este mecanismo opera bajo los siguientes principios:
 
 En la Figura \ref{fig:temporizacion_cad} se aprecia la relación temporal entre el ciclo de reposo/escaneo del nodo sensor y el preámbulo extendido de activación emitido por el concentrador.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.85, every node/.style={transform shape},
@@ -688,7 +688,7 @@ Para resolver este problema sin utilizar retardos bloqueantes (\texttt{delay()})
           \end{itemize}
 \end{enumerate}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.88, every node/.style={transform shape},
@@ -749,7 +749,7 @@ Para verificar el comportamiento del nodo durante las pruebas en campo sin tener
     \item \textbf{Pie de información técnica:} Muestra datos de diagnóstico contextuales y de red en la zona inferior de la pantalla: en reposo o espera indica el tiempo de separación entre ráfagas (\textit{pacing}) para prevenir colisiones en el canal (por ejemplo, \texttt{Pacing: 5000 ms} en la Figura \ref{fig:pantallas_tft_estados}(a)), mientras que durante eventos de retransmisión multi-salto o recepción de comandos despliega la traza física de los saltos de enrutamiento (como \texttt{Ruta: N3->N2->N0} en la Figura \ref{fig:pantallas_tft_estados}(c)) o el progreso de transferencia.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \subfigure[Modo activo / en espera (\texttt{ESCUCHANDO})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/1_escuchando.png}}
     \hfill
@@ -785,9 +785,9 @@ Para solucionar este inconveniente, se implementó en el firmware una arquitectu
 
 Para materializar la solución de coexistencia de buses y evitar cableado volante en la estación base, se diseñó una placa de circuito impreso tipo \textit{shield} en Altium Designer (dimensiones de $29.00 \times 66.00\,\text{mm}$, sustrato FR-4 de 2 capas fabricado en JLCPCB, Figura \ref{fig:pcb_conc_draftsman}).
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Concentrador_Draftsman.pdf}
+    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/PCB_Concentrador_Draftsman.pdf}
     \caption{Plano de fabricación y ensamble de la tarjeta del nodo concentrador, mostrando el acoplamiento superior del microcontrolador Heltec y el adaptador MicroSD inferior.}
     \label{fig:pcb_conc_draftsman}
 \end{figure}
@@ -798,9 +798,9 @@ Esta tarjeta se enchufa directamente bajo la placa Heltec Wireless Tracker v1.1 
     \item \textbf{Enrutamiento exclusivo al bus HSPI:} Las tiras de pines hembra de acoplamiento (MCU1, distribuidas a la izquierda de la Figura \ref{fig:sch_conc_board}) interconectan directamente el adaptador con los pines del bus secundario HSPI del microcontrolador ESP32-S3 (GPIO4 para MISO, GPIO5 para MOSI, GPIO6 para SCK y GPIO7 para Chip Select), garantizando que las ráfagas de lectura y escritura de imágenes en la tarjeta de memoria queden eléctricamente aisladas del bus primario FSPI asignado al transceptor LoRa SX1262.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Implementación/Circuitos/Concentrador_pcb.pdf}
+    \includegraphics[width=0.90\textwidth]{Documento/Imagenes/Implementación/Circuitos/Concentrador_pcb.pdf}
     \caption{Diagrama esquemático de la tarjeta shield del concentrador, detallando el desacoplo del bus HSPI hacia la interfaz MicroSD.}
     \label{fig:sch_conc_board}
 \end{figure}
@@ -850,7 +850,7 @@ int ImagePayloadStream::read() {
 
 En la Figura \ref{fig:flujo_zero_memory} se presenta el diagrama de bloques funcional que describe el procesamiento por bloques y la transmisión hacia el servidor central.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.85, every node/.style={transform shape},
@@ -896,7 +896,7 @@ Para facilitar el diagnóstico en campo sin necesidad de transportar una computa
 
 En la Figura~\ref{fig:pantallas_tft_gateway} se ilustran las tres vistas principales desplegadas en el nodo concentrador durante su ciclo de vida operativo: el arranque del sistema, el reposo a la escucha de paquetes con los servicios de red activos, y la recepción en tiempo real de una ráfaga de paquetes de imagen LoRa.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \subfigure[Secuencia de inicialización (\texttt{BOOT})]{\includegraphics[width=0.31\textwidth]{Documento/Imagenes/Implementación/TFT/12_gateway_boot.png}}
     \hfill
@@ -947,22 +947,22 @@ Asimismo, en el preprocesamiento se adoptó la técnica de división por mosaico
 
 En la Figura \ref{fig:muestras_dataset} se ilustra un mosaico de validación generado durante el entrenamiento, mientras que la Figura \ref{fig:muestras_fucsia} exhibe ejemplos de recortes con las máscaras poligonales de segmentación superpuestas.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.85\linewidth]{Documento/Imagenes/Implementación/Entrenamiento/muestras_dataset.jpg}
+    \includegraphics[width=0.80\linewidth]{Documento/Imagenes/Implementación/Entrenamiento/muestras_dataset.jpg}
     \caption{Mosaico de validación generado durante el entrenamiento con etiquetas de segmentación.}
     \label{fig:muestras_dataset}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \subfigure[Muestra 1]{\includegraphics[width=0.48\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/1.jpeg}}
+    \subfigure[Muestra 1]{\includegraphics[width=0.46\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/1.jpeg}}
     \hfill
-    \subfigure[Muestra 2]{\includegraphics[width=0.48\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/2.jpeg}}
+    \subfigure[Muestra 2]{\includegraphics[width=0.46\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/2.jpeg}}
     \\
-    \subfigure[Muestra 3]{\includegraphics[width=0.48\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/3.jpeg}}
+    \subfigure[Muestra 3]{\includegraphics[width=0.46\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/3.jpeg}}
     \hfill
-    \subfigure[Muestra 4]{\includegraphics[width=0.48\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/5.png}}
+    \subfigure[Muestra 4]{\includegraphics[width=0.46\textwidth]{Documento/Imagenes/Implementación/Entrenamiento/5.png}}
     \caption{Ejemplos de imágenes del dataset procesadas con \textit{slicing} y visualizadas con máscaras fucsia de alto contraste.}
     \label{fig:muestras_fucsia}
 \end{figure}
@@ -976,7 +976,7 @@ YOLO26 introduce un diseño optimizado para dispositivos embebidos mediante una 
 
 El desempeño se evaluó mediante las métricas formales de Precisión (\textit{Precision}), Sensibilidad (\textit{Recall}), Pérdida de Validación (\textit{Validation Loss}) y la Precisión Promedio Media de máscara evaluada al 50\% de IoU (\textit{Mask} mAP50) y en el rango integral del 50\% al 95\% (\textit{Mask} mAP50-95). Los resultados consolidados se presentan en el Cuadro \ref{tab:comparativa_modelos_yolo}.
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \caption{Comparativa de métricas de desempeño entre las arquitecturas evaluadas para segmentación de residuos.}
     \label{tab:comparativa_modelos_yolo}
@@ -991,16 +991,16 @@ El desempeño se evaluó mediante las métricas formales de Precisión (\textit{
 
 La Figura \ref{fig:metricas_yolo_barras} ilustra la comparativa gráfica de estas métricas, mientras que la Figura \ref{fig:metricas_yolo_map} expone la evolución dinámica de las curvas de aprendizaje y convergencia de pérdida a lo largo de las épocas de entrenamiento.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=1\linewidth]{Documento/Imagenes/Implementación/Test_yolo/bars_clean.pdf}
+    \includegraphics[width=0.92\linewidth]{Documento/Imagenes/Implementación/Test_yolo/bars_clean.pdf}
     \caption{Comparativa general de métricas de desempeño entre YOLOv8, YOLOv11 y YOLO26.}
     \label{fig:metricas_yolo_barras}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=1\linewidth]{Documento/Imagenes/Implementación/Test_yolo/comparison_main.pdf}
+    \includegraphics[width=0.95\linewidth]{Documento/Imagenes/Implementación/Test_yolo/comparison_main.pdf}
     \caption{Evolución de las métricas durante el progreso del entrenamiento (mAP50, mAP50-95, Curva PR y Pérdida de Validación) para YOLOv8, YOLOv11 y YOLO26.}
     \label{fig:metricas_yolo_map}
 \end{figure}
@@ -1066,7 +1066,7 @@ Por último, el servicio retorna un objeto JSON al servidor web que incluye las 
 
 En la Figura \ref{fig:flujo_inferencia_ia} se presenta el diagrama de bloques del flujo completo de inferencia, procesamiento matricial y persistencia.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \begin{tikzpicture}[
             scale=0.85, every node/.style={transform shape},
@@ -1162,7 +1162,7 @@ Para que los usuarios puedan interpretar de forma rápida las lecturas de los di
 \paragraph{Paso 1: Evaluación individual por semáforo}
 Cada parámetro medido se compara contra los rangos recomendados para ríos y agua dulce, asignándole un estado: Bueno (verde), Regular (amarillo) o Malo (rojo), como se muestra en el Cuadro \ref{tab:criterios_semaforizacion}.
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \footnotesize
     \caption{Criterios de semaforización individual para parámetros de calidad del agua.}
@@ -1195,7 +1195,7 @@ Una vez calculados los subíndices, se obtiene el valor global del ICA mediante 
 
 Los pesos $W_i$ se definieron tomando como base metodologías de calidad del agua (como el índice NSF-WQI), adaptándolos a los sensores que lleva el nodo en campo. Se asignó una mayor ponderación ($0.17$) al oxígeno disuelto, la turbidez y la conductividad eléctrica, debido a que una baja repentina de oxígeno o un incremento fuerte en sedimentos y sales disueltas representan un daño directo e inmediato para la fauna del río. Al pH se le asignó un peso un poco menor ($0.15$), pues los ecosistemas acuáticos presentan un margen de tolerancia natural ligeramente más amplio antes de un desbalance crítico. En el Cuadro \ref{tab:pesos_ica} se resumen los pesos programados en el archivo \texttt{waterQuality.ts}.
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \small
     \caption{Pesos de ponderación asignados a los parámetros en el cálculo del ICA.}
@@ -1212,7 +1212,7 @@ Los pesos $W_i$ se definieron tomando como base metodologías de calidad del agu
 
 El resultado numérico de la Ecuación \ref{eq:ica_ponderado} se agrupa en 5 rangos de calidad. En el Cuadro \ref{tab:escala_ica} se describe cada nivel junto con el código de color asignado en la pantalla de la aplicación web (Figura \ref{fig:web_estadisticas}).
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \small
     \caption{Escala de clasificación de calidad del agua mostrada en la plataforma web.}
@@ -1228,37 +1228,37 @@ El resultado numérico de la Ecuación \ref{eq:ica_ponderado} se agrupa en 5 ran
     \end{tabular}
 \end{table}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina1.png}
+    \includegraphics[width=0.78\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina1.png}
     \caption{Interfaz de inicio del Sistema Web de Monitoreo.}
     \label{fig:web_inicio}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina2.png}
+    \includegraphics[width=0.78\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina2.png}
     \caption{Módulo de geolocalización interactiva de nodos sensores mediante Leaflet.}
     \label{fig:web_mapa}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina3.png}
+    \includegraphics[width=0.78\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina3.png}
     \caption{Panel de análisis de métricas vitales e Índice de Calidad del Agua (ICA).}
     \label{fig:web_estadisticas}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina4.png}
+    \includegraphics[width=0.78\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina4.png}
     \caption{Visualización de series temporales históricas mediante Recharts.}
     \label{fig:web_graficas}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina5.png}
+    \includegraphics[width=0.78\linewidth]{Documento/Imagenes/Implementación/Pagina_web/pagina5.png}
     \caption{Galería de evidencia visual y registro de vigilancia de residuos sólidos.}
     \label{fig:web_galeria}
 \end{figure}

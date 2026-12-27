@@ -29,7 +29,7 @@ El bloque de visualización web está dedicado a la interfaz de usuario, donde l
 
 Este diagrama destaca las interacciones entre los componentes del sistema, incluyendo la transmisión de datos desde los nodos sensores a través del nodo concentrador, el procesamiento y almacenamiento en la nube, y la entrega de resultados al usuario final a través de la página web.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=1\linewidth]{Documento/Imagenes/Diseño/Diagrama_arq_corr.pdf}
   \caption{Diagrama de arquitectura del sistema}
@@ -45,7 +45,7 @@ Este diagrama destaca las interacciones entre los componentes del sistema, inclu
 
 El diseño electrónico del nodo sensor implementa una arquitectura de \textbf{procesamiento distribuido} utilizando dos microcontroladores para separar las tareas críticas de comunicación y sensado de las tareas intensivas de adquisición de imágenes. El diagrama esquemático general se presenta en la Figura \ref{fig:diagrama_circuito}.
 
-\begin{figure}[h!]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.95\linewidth]{Documento/Imagenes/Diseño/circuitos/CircuitoPT_BW.pdf}
   \caption{Diagrama esquemático del nodo sensor, mostrando la interconexión entre microcontroladores y el bloque de sensores.}
@@ -158,7 +158,7 @@ Dada la arquitectura de red lineal P2P y las limitaciones de ancho de banda de l
 
 Para optimizar el uso del \textit{payload} (carga útil), se define una estructura de trama binaria compacta. Cada paquete transmitido por la radio SX1262 sigue el siguiente formato general:
 
-\begin{table}[h!]
+\begin{table}[htbp]
   \centering
   \caption{Estructura general del paquete LoRa P2P.}
   \label{tab:trama_lora}
@@ -209,7 +209,7 @@ El proceso de diseño, ilustrado en la Figura \ref{fig:flujo_fragmentacion}, con
   \item \textbf{Reensamblaje en Destino:} El nodo receptor (o Gateway) almacena los fragmentos entrantes en un buffer. Al recibir el paquete de ``Fin de Imagen'', concatena los fragmentos ordenados por su índice para reconstruir el archivo JPEG original.
 \end{enumerate}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Diseño/UML/flujo_fragmentacion.pdf}
   \caption{Diagrama del proceso de fragmentación de imagen para transmisión sobre LoRa P2P.}
@@ -235,7 +235,7 @@ Para modelar el comportamiento funcional del sistema y las interacciones entre l
 \label{subsec:casos_de_uso_del_subsistema_de_adquisicion_wsn}
 La Figura \ref{fig:uc_wsn} ilustra las operaciones autónomas realizadas por los nodos sensores y el nodo concentrador (Gateway). Se destaca el rol del \textbf{Entorno Fluvial} como un actor externo que provee los estímulos físicos (parámetros y luz para la imagen) que activan el proceso de monitoreo. El diagrama muestra el flujo de datos en la topología lineal multisalto, donde cada nodo intermedio no solo genera su información, sino que también recibe y retransmite datos de sus vecinos (\textit{store-and-forward}).
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Diseño/UML/UMLNodos.pdf}
   \caption{Diagrama de casos de uso para la Red Inalámbrica de Sensores y el Gateway, mostrando la interacción con el entorno y el relevo de datos.}
@@ -250,7 +250,7 @@ La Figura \ref{fig:uc_wsn} ilustra las operaciones autónomas realizadas por los
 \label{subsec:casos_de_uso_del_servidor_y_procesamiento}
 La Figura \ref{fig:uc_backend} detalla el flujo de información en el servidor (Backend). Este subsistema actúa como el núcleo de procesamiento, iniciando su operación con la recepción de datos desde el Gateway. Se ilustra la secuencia de procesamiento que incluye el reensamblaje de imágenes fragmentadas, la ejecución de los algoritmos de Inteligencia Artificial (segmentación de residuos) y el almacenamiento persistente de los resultados para su posterior consulta vía API.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.8\linewidth]{Documento/Imagenes/Diseño/UML/servidor.pdf}
   \caption{Diagrama de casos de uso para el Backend, abarcando la ingesta, procesamiento de IA y almacenamiento de datos.}
@@ -270,7 +270,7 @@ La Figura \ref{fig:uc_webapp} muestra las interacciones disponibles para los usu
   \item \textbf{Dueño (Owner):} Actor con el máximo nivel de privilegios, capaz de gestionar las cuentas de los administradores del sistema.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.6\linewidth]{Documento/Imagenes/Diseño/UML/aplicacionWeb.pdf}
   \caption{Diagrama de casos de uso para la Aplicación Web, detallando los roles de usuario y sus privilegios.}
@@ -296,7 +296,7 @@ El microcontrolador activa un sensor, espera a que se estabilice, lee el paráme
 Los datos de los sensores y los fragmentos de la imagen se empaquetan en un mismo mensaje y se almacenan temporalmente.  El microcontrolador activa el transceptor LoRa, transmite el paquete al nodo vecino y, tras recibir la confirmación, desactiva el transceptor.
 Finalmente, vuelve a un modo de bajo consumo (\emph{sleep}) hasta el próximo ciclo de muestreo.  Este comportamiento se ajusta a la estructura de un nodo de medición WSN, que reúne componentes como la radio, la batería, el microcontrolador y la interfaz con los sensores.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.9\linewidth]{Documento/Imagenes/Diseño/UML/SD Nodo Sensor - Página 1.pdf}
   \caption{Diagrama de secuencia del nodo sensor, detallando el flujo.}
@@ -314,7 +314,7 @@ El diagrama de secuencia de la red inalámbrica de sensores (WSN), \ref{fig:SDWS
 De este modo, los datos se acumulan a medida que avanzan hacia la pasarela o nodo concentrador.  Este comportamiento responde al diseño de las WSN, en el que los nodos de medición están conectados de forma inalámbrica y la pasarela se encarga de recopilar los datos de cada nodo y enviarlos al servidor central.  Tras cada envío, el nodo receptor confirma la recepción para garantizar la fiabilidad de la comunicación.
 Cuando el paquete consolidado llega al concentrador, éste lo transmite al servidor para su almacenamiento y procesamiento.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.8\linewidth]{Documento/Imagenes/Diseño/UML/SDWSN.pdf}
   \caption{Diagrama de secuencia de la red inalámbrica de sensores, detallando la transmisión de datos entre nodos sensores}
@@ -333,7 +333,7 @@ Una vez obtenida la información, el backend la devuelve estructurada al API, qu
 La aplicación web transforma los datos en tablas, gráficos e imágenes y presenta los resultados al usuario.
 Este flujo ejemplifica la separación entre cliente y servidor en un sistema web y cómo la API REST sirve de puente entre la interfaz y la base de datos.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   \includegraphics[width=0.8\linewidth]{Documento/Imagenes/Diseño/UML/SD User - Página 1.pdf}
   \caption{Diagrama de secuencia de la consulta de usuario, detallando la obtencion y visualización de datos}
@@ -373,7 +373,7 @@ La Figura \ref{fig:diagrama_er} ilustra el Diagrama Entidad-Relación (ER) del s
 %     \caption{Diagrama Entidad-Relación (ER) de la base de datos del sistema de monitoreo.}
 %     \label{fig:diagrama_er}
 % \end{figure}
-\begin{figure}[h]
+\begin{figure}[htbp]
   \centering
   \input{Documento/Imagenes/Diseño/BD/entidad-relacion.tex}
   \caption{Diagrama Entidad-Relación (ER) de la base de datos del sistema de monitoreo.}
@@ -429,10 +429,10 @@ Este módulo tiene como objetivo la divulgación y transparencia de la informaci
 \subsubsection*{Página de Inicio (Landing Page)}
 Es el punto de entrada al sistema. Presenta el proyecto ``MONICA'', su visión y el impacto esperado. Incluye un menú de navegación superior y llamadas a la acción claras para dirigir al usuario a los datos sensados.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   % Ajusta el nombre del archivo si es necesario. 'page=1' selecciona la primera página del PDF.
-  \includegraphics[width=0.7\linewidth, page=1]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=1]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Página de inicio del portal público con información general del proyecto.}
   \label{fig:mockup_home}
 \end{figure}
@@ -440,10 +440,10 @@ Es el punto de entrada al sistema. Presenta el proyecto ``MONICA'', su visión y
 \subsubsection*{Mapa Interactivo}
 Permite la geolocalización de los nodos sensores sobre el río, facilitando la identificación de los puntos de monitoreo.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
   % Asegúrate de que la ruta sea correcta (Diseno sin ñ)
-  \includegraphics[width=0.75\linewidth, page=2]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=2]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Mapa interactivo de nodos para la geolocalización de puntos de monitoreo.}
   \label{fig:mockup_mapa}
 \end{figure}
@@ -451,16 +451,16 @@ Permite la geolocalización de los nodos sensores sobre el río, facilitando la 
 \subsubsection*{Visualización de Estadísticas}
 Al seleccionar un nodo, el usuario visualiza un tablero detallado con los valores actuales de los sensores y gráficos de tendencias.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.75\linewidth, page=3]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=3]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Tablero de visualización de estadísticas y datos sensoriales.}
   \label{fig:mockup_stats}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.75\linewidth, page=4]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=4]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Grafica de visualización de estadísticas y datos sensoriales.}
   \label{fig:mockup_stats_graph}
 \end{figure}
@@ -468,9 +468,9 @@ Al seleccionar un nodo, el usuario visualiza un tablero detallado con los valore
 \subsubsection*{Galería de Evidencias Visuales}
 Esta sección muestra las imágenes capturadas por los nodos sensores. Permite al usuario visualizar la evidencia física del estado del río (ej. presencia de residuos) filtrando por fecha y ubicación, lo cual complementa los datos numéricos.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=5]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=5]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Galería de imágenes capturadas por la red de sensores.}
   \label{fig:mockup_galeria}
 \end{figure}
@@ -487,16 +487,16 @@ Este módulo es de acceso restringido y permite la configuración y mantenimient
 \subsubsection*{Acceso y Tablero de Control (Dashboard Admin)}
 El ingreso se realiza mediante credenciales seguras. Al acceder, el administrador visualiza un resumen operativo del sistema: estado de los nodos (activos/inactivos), alertas recientes (ej. batería baja, parámetros fuera de norma) y métricas de usuarios registrados.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=7]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=7]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Portal de acceso.}
   \label{fig:mockup_login}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=8]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=8]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Tablero de control administrativo con resumen del estado del sistema.}
   \label{fig:mockup_dashboard_admin}
 \end{figure}
@@ -504,9 +504,9 @@ El ingreso se realiza mediante credenciales seguras. Al acceder, el administrado
 \subsubsection*{Gestión de Nodos y Datos}
 Permite a los administradores registrar nuevos nodos sensores, editar su ubicación geográfica o dar de baja dispositivos. También se incluye una vista tabular para la administración cruda de los datos recibidos, útil para auditoría y corrección de errores.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=11]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=11]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Interfaz para la gestión del inventario de nodos sensores.}
   \label{fig:mockup_nodos}
 \end{figure}
@@ -514,9 +514,9 @@ Permite a los administradores registrar nuevos nodos sensores, editar su ubicaci
 \subsubsection*{Gestión de Usuarios (Rol: Dueño/Superusuario)}
 Esta pantalla es crítica para la seguridad del sistema y \textbf{solo es accesible para el usuario con rol de Dueño (Owner)}. Permite registrar nuevos administradores, modificar roles y gestionar el acceso al sistema. Los usuarios con rol de ``Administrador'' estándar no tienen acceso a esta vista, garantizando un control jerárquico de la plataforma.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=10]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=10]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Panel de gestión de usuarios, exclusivo para el rol de Dueño.}
   \label{fig:mockup_usuarios}
 \end{figure}
@@ -524,16 +524,16 @@ Esta pantalla es crítica para la seguridad del sistema y \textbf{solo es accesi
 \subsubsection*{Administración de Datos}
 Este módulo permite la gestión integral de la información recolectada por el sistema. Los administradores pueden visualizar, filtrar y gestionar tanto los registros de los \textbf{datos de los sensores} (parámetros físico-químicos) como el historial de \textbf{imágenes y detecciones}.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=12]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=12]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Interfaz para la administración y consulta de datos de nodos sensores.}
   \label{fig:mockup_reportes_datos}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth, page=13]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
+  \includegraphics[width=0.72\linewidth, page=13]{Documento/Imagenes/Diseño/mockups/mockups.pdf}
   \caption{Interfaz para la administración y consulta de imagenes de nodos sensores.}
   \label{fig:mockup_reportes_img}
 \end{figure}

@@ -71,6 +71,16 @@
 %-_-_-_-_-_-_-_-_-_-
 %=================== Márgenes ===================
 \marginsize{2cm}{2cm}{2cm}{2cm} % Izquierda, derecha, arriba, abajo
+\raggedbottom
+% Parámetros flexibles de colocación de figuras y tablas para evitar páginas medio vacías
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{4}
+\setcounter{bottomnumber}{3}
+\setcounter{totalnumber}{6}
+\usepackage[section]{placeins}
 %=================== Insertar PDFs ===================
 \usepackage{pdfpages} 
 %=================== Estilo de Bibliografía ===================

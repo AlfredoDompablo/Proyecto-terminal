@@ -121,7 +121,7 @@ Generalmente, estas redes basan su arquitectura en el estándar IEEE 802.15.4, e
 
 En escenarios enfocados en el monitoreo de infraestructura longitudinal (como ríos, oleoductos o líneas fronterizas), el diseño ideal recae en la implementación de una topología lineal. Esta variante operativa dispone los nodos de forma secuencial a lo largo de una trayectoria continua, donde cada dispositivo no solo captura datos, sino que actúa como retransmisor hacia el nodo siguiente. Dado que la mayoría de los dispositivos excede el rango de comunicación directa con la estación base (nodo colector), el flujo de información forma una cadena lógica donde los datos llegan a su destino mediante múltiples saltos (\textit{multi-hop}) \cite{egas2021red}.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.8\linewidth]{Documento/Imagenes/Marco Teorico/Topologia lineal.pdf}
     \caption{Representación esquemática de una WSN estructurada bajo topología lineal.}
@@ -156,7 +156,7 @@ La arquitectura de un nodo sensor típico está enfocada en la eficiencia operat
 
 Bajo estrictas circunstancias de enrutamiento lineal, cada terminal debe asistir en los reenvíos de datos hacia el destino final. Por tal motivo, los nodos requieren integrar extrema autonomía y modularidad algorítmica; asegurando que una falla energética puntual en un solo nodo sensor no repercuta dramáticamente, ni corrompa el eslabón completo de comunicación del sistema monitoreado \cite{perez2014metodologia}.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.6\linewidth]{Documento/Imagenes/Marco Teorico/Nodo sensor.pdf}
     \caption{Componentes básicos que estructuran la arquitectura interna en un nodo sensor WSN.}
@@ -287,7 +287,7 @@ La Visión Artificial es una disciplina dentro de la Inteligencia Artificial (IA
 
 Un sistema de visión artificial típicamente opera en cuatro fases, como se ilustra en la Figura \ref{fig:proceso_vision}: 1) \textbf{Adquisición} de la imagen, 2) \textbf{Preprocesamiento} para mejorar su calidad, 3) \textbf{Segmentación} para aislar objetos de interés, y 4) \textbf{Reconocimiento y Clasificación} para identificar dichos objetos \cite{visionporcomputador}. Para esta última fase, las técnicas modernas se basan fundamentalmente en el Aprendizaje Profundo.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.8\linewidth]{Documento/Imagenes/Marco Teorico/Dig_blo_VA.pdf}
     \caption{Diagrama de bloques de las etapas típicas en un sistema de visión artificial \cite{visionporcomputador}.}
@@ -301,7 +301,7 @@ La \textbf{Inteligencia Artificial} es el campo general que engloba la creación
 
 El \textbf{Aprendizaje Profundo (\textit{Deep Learning}, DL)} es, a su vez, una especialización del \textit{Machine Learning} que utiliza \textbf{Redes Neuronales Artificiales (RNA)} con múltiples capas para aprender representaciones jerárquicas de los datos, como se conceptualiza en la Figura \ref{fig:MLDL} \cite{Goodfellow-et-al-2016}. En el contexto de la visión artificial, esto significa que las primeras capas de la red pueden aprender a detectar características simples como bordes o colores, mientras que las capas más profundas aprenden a reconocer patrones complejos como formas, texturas y, finalmente, objetos completos \cite{centeno2019deep}.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.4\linewidth]{Documento/Imagenes/Marco Teorico/CamposysubcamposIA.pdf}
     \caption{Relación jerárquica entre Inteligencia Artificial, \textit{Machine Learning} y \textit{Deep Learning}.}
@@ -315,7 +315,7 @@ Las \textbf{Redes Neuronales Convolucionales (\textit{Convolutional Neural Netwo
 
 La característica distintiva de una CNN es la \textbf{capa convolucional}, que aplica una serie de filtros (o kernels) a la imagen de entrada. Cada filtro está diseñado para detectar una característica específica. Al deslizar estos filtros por toda la imagen, como se muestra en la Figura \ref{fig:cnn_convolution}, la red crea ``mapas de características'' que indican dónde se han detectado dichos patrones \cite{cnnIBM}. Esta operación permite a la red ser invariante a la posición de los objetos en la imagen.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.5\linewidth]{Documento/Imagenes/Marco Teorico/CNN.pdf}
     \caption{Ejemplo del proceso de convolución entre una matriz de entrada y un filtro 3×3 \cite{cnnIBM}.}

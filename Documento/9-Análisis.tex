@@ -11,7 +11,7 @@ A continuación, se presenta una lista con los posibles requerimientos identific
 
 En la figura \ref{Dig:diagramaAB} se presenta un diagrama a bloques que muestra el funcionamiento del sistema, la interconexión entre módulos, los componentes dentro de cada uno y las funciones de cada módulo dentro del sistema de monitoreo.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=1\textwidth]{Documento/Imagenes/Análisis/DiagramaAB2 (3).pdf}
     \caption{Diagrama a bloques del sistema.}
@@ -22,14 +22,14 @@ En la figura \ref{Dig:diagramaAB} se presenta un diagrama a bloques que muestra 
 \subsubsection*{Módulo 1. Red inalámbrica de sensores}
 
 \begin{enumerate}
-    \item Subsistema – Sensado de parámetros de calidad del agua \\
-    \begin{figure}[H]
+    \item Subsistema – Sensado de parámetros de calidad del agua:
+    Este subsistema se encargará de obtener mediciones periódicas sobre las condiciones físico-químicas del agua mediante sensores especializados (Figura~\ref{Dig:diagramaAB2}).
+    \begin{figure}[htbp]
     \centering
-    \includegraphics[width=1\textwidth]{Documento/Imagenes/Análisis/DiagramaAB2 (2).pdf}
-    \caption{Diagrama a bloques del Nodeo sensor.}
+    \includegraphics[width=0.92\textwidth]{Documento/Imagenes/Análisis/DiagramaAB2 (2).pdf}
+    \caption{Diagrama a bloques del nodo sensor.}
     \label{Dig:diagramaAB2}
 \end{figure}
-    Este subsistema se encargará de obtener mediciones periódicas sobre las condiciones físico-químicas del agua mediante sensores especializados.
     \begin{itemize}
         \item Sensor de pH: permite medir el nivel de acidez del agua en intervalos definidos.
         \item Sensor de oxígeno disuelto (OD): monitorea la oxigenación del agua.
@@ -312,7 +312,7 @@ La selección del microcontrolador constituye una decisión crítica en el dise�
 
 \input{Documento/Tablas/Analisis/Microcontroladores2} 
 
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
 \caption{Comparativa de microcontroladores para nodos fluviales}
 \resizebox{\textwidth}{!}{
@@ -351,7 +351,7 @@ El diseño de la Red Inalámbrica de Sensores (WSN) es fundamental para garantiz
 
 La red se compone de cuatro nodos sensores (N=4) desplegados secuencialmente a lo largo del cuerpo de agua lótico y un nodo final denominado nodo concentrador o \textit{gateway} (\textit{sink node}), ubicado al final de la cadena. Cada nodo sensor ($n=1, ..., 4$) captura datos fisicoquímicos e imágenes. La comunicación hacia el \textit{gateway} se realiza mediante un esquema de retransmisión secuencial (\textit{store-and-forward}), donde cada nodo $n$ recibe los datos acumulados de los nodos $1$ a $n-1$ y los retransmite junto con sus propios datos hacia el nodo $n+1$ (o hacia el \textit{gateway} si $n=N$). La Figura \ref{fig:topologia_lineal_fluvial} ilustra esta configuración.
 
-\begin{figure}[H]
+\begin{figure}[htbp]
    \centering
    \includegraphics[width=0.8\linewidth]{Documento/Imagenes/Análisis/Topologia/Topologia_Lineal.pdf}
    \caption{Topología lineal multisalto para el monitoreo fluvial. Los nodos sensores se comunican mediante enlaces inalámbricos (líneas discontinuas), y el Nodo Sink/Gateway se conecta a la nube mediante Wi-Fi estándar (línea sólida).}
@@ -431,7 +431,7 @@ Considerando las restricciones geográficas, en la Tabla~\ref{tab:comparativa_tr
 
 En la Tabla \ref{tab:imagenes_transceptore} se presentan imágenes representativas de los módulos evaluados.
 
-\begin{table}[H]
+\begin{table}[htbp]
 \renewcommand{\arraystretch}{1.5}
 \centering
 \caption{Ilustraciones de transceptores evaluados}
@@ -647,7 +647,7 @@ Dentro de cada semana (\SI{168}{\hour}), el nodo permanece en modo de ultra bajo
     Esto representa que el sistema permanece en reposo el \textbf{99.93\%} del tiempo, lo cual garantiza una eficiencia energética considerable.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[htbp]
     \centering
     \includegraphics[width=0.5\linewidth]{Documento/Imagenes/Análisis/ciclo_modos_op.pdf}
     \caption{Ciclo simplificado de modos operativos del nodo sensor.}
@@ -772,7 +772,7 @@ Este cálculo sugiere una autonomía teórica de \textbf{casi dos años} (aprox.
 \label{subsubsec:analisis_y_seleccion_del_panel_solar}
 Para garantizar la operación continua, se necesita un panel solar que reponga el consumo energético. Se evaluaron paneles compactos (Tabla \ref{tab:paneles_solares}) en función de su potencia, voltaje/corriente de salida y dimensiones.
 
-\begin{table}[H]
+\begin{table}[htbp]
 \centering
 \renewcommand{\arraystretch}{1.5}
 \caption{Comparativa de paneles solares para el nodo sensor}
